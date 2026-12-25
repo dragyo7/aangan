@@ -11,7 +11,7 @@ _logger = logging.getLogger("aangan.config")
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=(".env", "../.env"),
+        env_file=(".env", "../.env", ".env.local", "../.env.local"),
         env_file_encoding="utf-8",
         extra="ignore",
     )

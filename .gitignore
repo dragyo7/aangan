@@ -26,6 +26,10 @@ frontend/.vite/
 *.pem
 *.key
 
+# Supabase local CLI state
+supabase/.branches/
+supabase/.temp/
+
 # Testing & logs
 playwright-report/
 test-results/
