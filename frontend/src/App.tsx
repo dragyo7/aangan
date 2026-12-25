@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from './lib/auth';
 import { Layout } from './components/Layout';
+import { ErrorBoundary } from './components/ErrorBoundary';
 
 // Route-level code splitting keeps the initial JS bundle small and isolates
 // @xyflow/react solely to the /tree chunk.
@@ -48,41 +49,43 @@ function RequireAuth({ children }: { children: ReactNode }) {
 
 export function App() {
   return (
-    <QueryClientProvider client={queryClient}>
-      <AuthProvider>
-        <BrowserRouter>
-          <Suspense fallback={<PageLoader />}>
-            <Routes>
-              <Route path="/auth" element={<AuthPage />} />
-              <Route path="/elder/:token" element={<ElderViewPage />} />
-              <Route
-                path="/onboarding"
-                element={
-                  <RequireAuth>
-                    <OnboardingPage />
-                  </RequireAuth>
-                }
-              />
-              <Route
-                element={
-                  <RequireAuth>
-                    <Layout />
-                  </RequireAuth>
-                }
-              >
-                <Route path="/" element={<DashboardPage />} />
-                <Route path="/relatives" element={<RelativesPage />} />
-                <Route path="/relatives/:id" element={<RelativeProfilePage />} />
-                <Route path="/tree" element={<FamilyTreePage />} />
-                <Route path="/reminders" element={<RemindersPage />} />
-                <Route path="/settings" element={<SettingsPage />} />
-              </Route>
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-          </Suspense>
-        </BrowserRouter>
-      </AuthProvider>
-    </QueryClientProvider>
+    <ErrorBoundary>
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <BrowserRouter>
+            <Suspense fallback={<PageLoader />}>
+              <Routes>
+                <Route path="/auth" element={<AuthPage />} />
+                <Route path="/elder/:token" element={<ElderViewPage />} />
+                <Route
+                  path="/onboarding"
+                  element={
+                    <RequireAuth>
+                      <OnboardingPage />
+                    </RequireAuth>
+                  }
+                />
+                <Route
+                  element={
+                    <RequireAuth>
+                      <Layout />
+                    </RequireAuth>
+                  }
+                >
+                  <Route path="/" element={<DashboardPage />} />
+                  <Route path="/relatives" element={<RelativesPage />} />
+                  <Route path="/relatives/:id" element={<RelativeProfilePage />} />
+                  <Route path="/tree" element={<FamilyTreePage />} />
+                  <Route path="/reminders" element={<RemindersPage />} />
+                  <Route path="/settings" element={<SettingsPage />} />
+                </Route>
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </Suspense>
+          </BrowserRouter>
+        </AuthProvider>
+      </QueryClientProvider>
+    </ErrorBoundary>
   );
 }
 

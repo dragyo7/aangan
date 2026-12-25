@@ -1,30 +1,20 @@
 # Aangan — Final Release Checklist
 
-Use clear evidence categories: **Local** | **Mocked** | **Live External** | **Staging/Device**.
+Categories: **Live Verified** | **Local** | **Mocked** | **Pending External**
 
-## Core Quality & Security Gates
-- [x] **[Local]** Clean Git baseline at `ab42a6b`, zero secrets committed (`git ls-files` verified).
-- [x] **[Local]** Backend unit, kinship (33+ paths + edge cases), security, reminder math, and cascade delete (`pytest`: **24/24 passed**).
-- [x] **[Local]** Frontend typecheck (`tsc --noEmit`), Vitest (**4/4 passed**), and production Vite build (**0 warnings**, `344.12 kB` initial JS, `7.77 kB` elder chunk).
-- [x] **[Local]** Desktop & mobile Chromium Playwright E2E passed (`0` page errors) at `ab42a6b`.
-- [x] **[Mocked]** Sarvam AI contracts (`saaras:v4`, `sarvam-105b`, `bulbul:v4-flash`, 503 & malformed JSON fallbacks) verified via `httpx.MockTransport`.
-- [x] **[Mocked]** Supabase asymmetric JWKS verification (`ES256` & `RS256` + key rotation + `aud`/`iss`/`alg` enforcement) verified using generated EC/RSA keys.
-- [x] **[Local]** Deployment manifests prepared (`render.yaml`, `backend/railway.json`, `backend/Dockerfile`, `frontend/vercel.json` with security headers, `.github/workflows/ci.yml`).
+## Completed Gates
+- [x] **[Local]** Preserved clean milestones `ab42a6b` and `f96c949`, zero hardcoded secrets or committed `.env`/`.db` files.
+- [x] **[Live Verified]** Dedicated `aangan-staging` Supabase project (`iztmnebiychpsbxcqvvp`, `ap-south-1`, `ACTIVE_HEALTHY`) created — unrelated projects untouched.
+- [x] **[Live Verified]** Migrations applied (`initial_schema` + `add_fk_indexes`). All **10 tables** have `rowsecurity = true`, **0 `anon` grants**, **0 security advisors**, **0 unindexed FK warnings**.
+- [x] **[Live Verified]** Two-user PostgreSQL RLS isolation verified (`SELECT`/`UPDATE`/`DELETE` return 0 rows; spoofed `owner_id` INSERT raises `42501`; `anon` SELECT raises `42501`).
+- [x] **[Live Verified]** Real PostgreSQL `ON DELETE CASCADE` verified (`0` orphan rows across all 8 child tables).
+- [x] **[Live Verified]** Live Supabase JWKS endpoint verified (`algorithms=['ES256']`, matches `auth.py` asymmetric verifier).
+- [x] **[Local]** Backend `pytest` (**24/24 passed**), frontend `tsc --noEmit`, `vitest` (**4/4 passed**), `vite build` (**0 warnings**), plus `ErrorBoundary` and `VoiceRecorder` discard/cancel support.
+- [x] **[Local]** Staging env template ([.env.staging.example](.env.staging.example)) and deploy manifests ([render.yaml](render.yaml), [backend/railway.json](backend/railway.json), [frontend/vercel.json](frontend/vercel.json)) ready.
+- [x] **[Mocked]** Sarvam AI adapter contracts (`saaras:v4`, `sarvam-105b`, `bulbul:v4-flash`, fallbacks) & EC/RSA JWKS tests passed.
 
-## External Integration Gates (Pending Credentials / Host / Device)
-- [ ] **[Live External]** Dedicated `aangan-staging` Supabase project created & migration SQL applied.
-- [ ] **[Live External]** PostgreSQL RLS verified with 2 independent users (User A cannot SELECT/UPDATE/DELETE User B's rows) + cascade delete on real Postgres.
-- [ ] **[Live External]** Backend JWT verifier tested against the actual staging Supabase signing key (`ES256`/`RS256` JWKS or legacy `HS256`) + logout verified.
-- [ ] **[Live External]** Live `SARVAM_API_KEY` tests passed (English, Hinglish, Marathi) for `saaras:v4`, `sarvam-105b`, `bulbul:v4-flash`, and `sarvam-translate:v1` with recorded latencies.
-- [ ] **[Staging]** Backend & frontend deployed to HTTPS staging with strict `CORS_ORIGINS`, `APP_ENV=production`, `AUTH_MODE=supabase`, and verified `/health`.
-- [ ] **[Staging]** Complete Playwright E2E executed against deployed public staging URL.
-
-## Real Android Device Checklist (Pending Attached Phone)
-- [ ] **[Device]** Sign in, persist session across reload, sign out, and switch accounts with zero private data bleed.
-- [ ] **[Device]** Grant microphone permission, record <30s clip, confirm Sarvam transcription & edit flow.
-- [ ] **[Device]** Deny microphone permission and verify typed fallback works smoothly.
-- [ ] **[Device]** Open elder link on mobile Chrome, verify large high-contrast text & zero private note leak.
-- [ ] **[Device]** Test voice playback (Bulbul v4 Flash + Web Speech fallback).
-- [ ] **[Device]** Submit elder reply, confirm it appears in owner timeline.
-- [ ] **[Device]** Revoke elder link and confirm immediate lockout (`Link unavailable`).
-- [ ] **[Device]** Install PWA to home screen and verify `/api/` & `/elder/` are never served from SW cache.
+## Remaining Gates (Required Before Public Production)
+- [ ] **[Pending External]** Provide `SARVAM_API_KEY` and run `python scripts/verify_live_integrations.py --audio <clip.wav>` to verify live English, Hinglish, Marathi extraction, TTS, translate, and STT.
+- [ ] **[Pending External]** Set `DATABASE_URL` (from Supabase dashboard), `SARVAM_API_KEY`, `CORS_ORIGINS`, and `PUBLIC_APP_URL` on Render/Railway, deploy frontend to Vercel, and confirm `/health`.
+- [ ] **[Pending External]** Run `AANGAN_WEB_URL="https://<staging-frontend>" python tests/e2e/test_aangan_e2e.py` against the deployed HTTPS staging URL.
+- [ ] **[Pending External]** Connect an Android device and verify sign-in/out, mic allow/deny, ≤30s recording + discard, elder view playback/reply/revocation, PWA install, and account-switching cache isolation.

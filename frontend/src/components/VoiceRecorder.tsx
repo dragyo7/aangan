@@ -36,6 +36,7 @@ export function VoiceRecorder({
   const chunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<number | null>(null);
   const startTimeRef = useRef<number>(0);
+  const cancelledRef = useRef<boolean>(false);
 
   const stopTracks = () => {
     streamRef.current?.getTracks().forEach((t) => t.stop());
@@ -49,7 +50,8 @@ export function VoiceRecorder({
     };
   }, []);
 
-  const stopRecording = () => {
+  const stopRecording = (cancel = false) => {
+    cancelledRef.current = cancel;
     if (timerRef.current) {
       window.clearInterval(timerRef.current);
       timerRef.current = null;
@@ -58,6 +60,11 @@ export function VoiceRecorder({
       recorderRef.current.stop();
     }
     setRecording(false);
+    if (cancel) {
+      chunksRef.current = [];
+      setElapsed(0);
+      setStatusMessage('Recording discarded — nothing was uploaded.');
+    }
   };
 
   const startRecording = async () => {
@@ -85,6 +92,11 @@ export function VoiceRecorder({
 
       recorder.onstop = async () => {
         stopTracks();
+        if (cancelledRef.current) {
+          cancelledRef.current = false;
+          chunksRef.current = [];
+          return;
+        }
         const duration = Math.min(MAX_SECONDS, Math.max(0.5, (Date.now() - startTimeRef.current) / 1000));
         const blob = new Blob(chunksRef.current, { type: recorder.mimeType || 'audio/webm' });
         if (blob.size === 0) {
@@ -161,10 +173,15 @@ export function VoiceRecorder({
         </label>
 
         {recording ? (
-          <Button variant="danger" size="sm" onClick={stopRecording}>
-            <Square className="h-3.5 w-3.5 fill-current" />
-            Stop ({elapsed}s / {MAX_SECONDS}s)
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button variant="ghost" size="sm" onClick={() => stopRecording(true)}>
+              Discard
+            </Button>
+            <Button variant="danger" size="sm" onClick={() => stopRecording(false)}>
+              <Square className="h-3.5 w-3.5 fill-current" />
+              Stop ({elapsed}s / {MAX_SECONDS}s)
+            </Button>
+          </div>
         ) : (
           <Button
             variant="outline"

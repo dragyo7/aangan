@@ -61,7 +61,11 @@ def test_jwks_verifies_valid_es256_and_rejects_tampered_or_wrong_claims(monkeypa
         auth.verify_supabase_jwks_jwt(bad_aud, jwks_url=jwks_url, expected_issuer=iss)
 
     # HS256 rejected by asymmetric verifier
-    hs = jwt.encode({"sub": "user-123", "iss": iss, "aud": "authenticated", "exp": now + 3600}, "secret", algorithm="HS256")
+    hs = jwt.encode(
+        {"sub": "user-123", "iss": iss, "aud": "authenticated", "exp": now + 3600},
+        "a-test-hmac-secret-at-least-32-bytes-long",
+        algorithm="HS256",
+    )
     with pytest.raises(ValueError, match="Unsupported asymmetric"):
         auth.verify_supabase_jwks_jwt(hs, jwks_url=jwks_url, expected_issuer=iss)
 
