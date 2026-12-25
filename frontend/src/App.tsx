@@ -1,5 +1,5 @@
 import { lazy, Suspense, type ReactNode } from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from './lib/auth';
 import { Layout } from './components/Layout';
@@ -37,7 +37,8 @@ function PageLoader() {
 }
 
 function RequireAuth({ children }: { children: ReactNode }) {
-  const { isLoading, user } = useAuth();
+  const { isLoading, user, connectionError, refreshUser } = useAuth();
+  const { pathname } = useLocation();
   if (isLoading) {
     return (
       <div className="aangan-surface flex min-h-screen items-center justify-center text-sm text-ink-muted">
@@ -45,10 +46,27 @@ function RequireAuth({ children }: { children: ReactNode }) {
       </div>
     );
   }
+  if (!user && connectionError) {
+    return (
+      <div role="alert" className="aangan-surface flex min-h-screen flex-col items-center justify-center gap-4 px-6 text-center text-ink">
+        <p>We could not reach Aangan. You are still signed in.</p>
+        <button
+          type="button"
+          onClick={() => void refreshUser()}
+          className="min-h-[44px] cursor-pointer rounded-xl bg-tulsi px-5 font-medium text-white"
+        >
+          Try again
+        </button>
+      </div>
+    );
+  }
   if (!user) {
     // Preserve auth callback hashes (e.g. Supabase #type=signup, #type=recovery, #error_code=)
     // when redirecting unauthenticated users from `/` to `/auth`.
     return <Navigate to={`/auth${window.location.hash}`} replace />;
+  }
+  if (!user.family_space.onboarding_completed && pathname !== '/onboarding') {
+    return <Navigate to="/onboarding" replace />;
   }
   return <>{children}</>;
 }

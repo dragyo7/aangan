@@ -61,7 +61,7 @@ def update_memory(
                     owner_id=user.user_id,
                     relative_id=mem.relative_id,
                     event_type="memory_approved",
-                    summary=mem.content[:300],
+                    summary="Approved a memory.",  # Never copy private text here: it would outlive deletion.
                     reference_id=mem.id,
                 )
             )
@@ -83,6 +83,10 @@ def delete_memory(
     )
     if mem is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Memory not found.")
+    # Also clears events written by older versions, which copied the memory text.
+    db.query(TimelineEvent).filter(
+        TimelineEvent.owner_id == user.user_id, TimelineEvent.reference_id == mem.id
+    ).delete(synchronize_session=False)
     db.delete(mem)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

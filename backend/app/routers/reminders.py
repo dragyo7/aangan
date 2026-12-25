@@ -87,6 +87,8 @@ def update_reminder(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Reminder not found.")
     data = body.model_dump(exclude_unset=True)
     for k, v in data.items():
+        if v is None and k != "context_note":
+            continue  # Required columns: null means "leave unchanged".
         if k == "next_due_at" and v is not None:
             v = ensure_utc(v)
         elif k == "title" and isinstance(v, str):

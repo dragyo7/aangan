@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field
+from typing import Any, Literal
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 Gender = Literal["female", "male", "non_binary", "unspecified"]
@@ -16,6 +16,16 @@ ElderResponseType = Literal["doing_well", "call_me", "thinking_of_you", "message
 
 class ORMModel(BaseModel):
     model_config = ConfigDict(from_attributes=True)
+
+
+class CleanIn(BaseModel):
+    """Request body whose text is trimmed first, so blank values fail min_length with a 422."""
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def _clean_text(cls, value: Any) -> Any:
+        # Postgres text columns cannot store NUL characters.
+        return value.replace("\x00", "").strip() if isinstance(value, str) else value
 
 
 # ── Auth & Family Space ──────────────────────────────────────────────────────
@@ -64,7 +74,7 @@ class UserMeOut(BaseModel):
     family_space: FamilySpaceOut
 
 
-class OnboardingUpdateIn(BaseModel):
+class OnboardingUpdateIn(CleanIn):
     display_name: str | None = Field(default=None, min_length=1, max_length=120)
     family_name: str | None = Field(default=None, min_length=1, max_length=120)
     preferred_language: str | None = Field(default=None, max_length=16)
@@ -86,7 +96,7 @@ class KinshipResultOut(BaseModel):
 
 
 # ── Relatives & Dates ────────────────────────────────────────────────────────
-class RelativeCreateIn(BaseModel):
+class RelativeCreateIn(CleanIn):
     full_name: str = Field(..., min_length=1, max_length=120)
     nickname: str | None = Field(default=None, max_length=80)
     is_self: bool = False
@@ -101,7 +111,7 @@ class RelativeCreateIn(BaseModel):
     notes: str | None = Field(default=None, max_length=2000)
 
 
-class RelativeUpdateIn(BaseModel):
+class RelativeUpdateIn(CleanIn):
     full_name: str | None = Field(default=None, min_length=1, max_length=120)
     nickname: str | None = Field(default=None, max_length=80)
     is_self: bool | None = None
@@ -140,7 +150,7 @@ class RelativeOut(ORMModel):
     next_due_reminder_at: datetime | None = None
 
 
-class ImportantDateCreateIn(BaseModel):
+class ImportantDateCreateIn(CleanIn):
     title: str = Field(..., min_length=1, max_length=120)
     date_value: date
     is_recurring_yearly: bool = True
@@ -159,7 +169,7 @@ class ImportantDateOut(ORMModel):
 
 
 # ── Relationships & Family Tree ──────────────────────────────────────────────
-class RelationshipEdgeCreateIn(BaseModel):
+class RelationshipEdgeCreateIn(CleanIn):
     from_relative_id: str
     to_relative_id: str
     relation_type: RelationType
@@ -206,7 +216,7 @@ class FamilyTreeOut(BaseModel):
 
 
 # ── Reminders ────────────────────────────────────────────────────────────────
-class ReminderCreateIn(BaseModel):
+class ReminderCreateIn(CleanIn):
     relative_id: str
     title: str = Field(..., min_length=1, max_length=160)
     context_note: str | None = Field(default=None, max_length=500)
@@ -214,7 +224,7 @@ class ReminderCreateIn(BaseModel):
     next_due_at: datetime
 
 
-class ReminderUpdateIn(BaseModel):
+class ReminderUpdateIn(CleanIn):
     title: str | None = Field(default=None, min_length=1, max_length=160)
     context_note: str | None = Field(default=None, max_length=500)
     cadence: ReminderCadence | None = None
@@ -240,7 +250,7 @@ class ReminderOut(ORMModel):
 
 
 # ── Conversation Notes ───────────────────────────────────────────────────────
-class NoteCreateIn(BaseModel):
+class NoteCreateIn(CleanIn):
     relative_id: str
     content: str = Field(..., min_length=1, max_length=4000)
     original_transcript: str | None = Field(default=None, max_length=4000)
@@ -283,7 +293,7 @@ class MemoryOut(ORMModel):
     source_note_created_at: datetime | None = None
 
 
-class MemoryUpdateIn(BaseModel):
+class MemoryUpdateIn(CleanIn):
     content: str | None = Field(default=None, min_length=1, max_length=600)
     category: MemoryCategory | None = None
     status: MemoryStatus | None = None
@@ -376,7 +386,7 @@ class TranscribeOut(BaseModel):
     notice: str | None = None
 
 
-class SynthesizeIn(BaseModel):
+class SynthesizeIn(CleanIn):
     text: str = Field(..., min_length=1, max_length=2500)
     language_code: str = Field(default="hi-IN", max_length=16)
     speaker: str | None = Field(default=None, max_length=80)
@@ -390,7 +400,7 @@ class SynthesizeOut(BaseModel):
     notice: str | None = None
 
 
-class TranslateIn(BaseModel):
+class TranslateIn(CleanIn):
     text: str = Field(..., min_length=1, max_length=2000)
     source_language_code: str = Field(default="auto", max_length=16)
     target_language_code: str = Field(default="hi-IN", max_length=16)
@@ -405,7 +415,7 @@ class TranslateOut(BaseModel):
 
 
 # ── Elder Links ──────────────────────────────────────────────────────────────
-class ElderLinkCreateIn(BaseModel):
+class ElderLinkCreateIn(CleanIn):
     relative_id: str
     display_message: str = Field(..., min_length=1, max_length=800)
     language_code: str = Field(default="hi-IN", max_length=16)
@@ -449,10 +459,10 @@ class PublicElderViewOut(BaseModel):
     sarvam_tts_available: bool
 
 
-class PublicElderReplyIn(BaseModel):
+class PublicElderReplyIn(CleanIn):
     response_type: ElderResponseType = "message"
     message: str | None = Field(default=None, max_length=600)
 
 
-class PublicElderTtsIn(BaseModel):
+class PublicElderTtsIn(CleanIn):
     language_code: str | None = Field(default=None, max_length=16)

@@ -42,14 +42,15 @@
   to { opacity: 1; }
 }
 
+/* Centring comes from Tailwind's `translate` property; repeating it here would shift dialogs off-screen. */
 @keyframes aanganDialogIn {
   from {
     opacity: 0;
-    transform: translate(-50%, calc(-50% + 8px)) scale(0.985);
+    transform: translateY(8px) scale(0.985);
   }
   to {
     opacity: 1;
-    transform: translate(-50%, -50%) scale(1);
+    transform: none;
   }
 }
 

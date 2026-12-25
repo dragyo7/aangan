@@ -350,8 +350,9 @@ def test_sr09_speaker_metadata_is_explicit():
     meta = list_verified_tts_speakers()
     assert meta["hi-IN"]["native_verified"] is True
     assert meta["en-IN"]["native_verified"] is True
-    assert meta["mr-IN"]["native_verified"] is False
-    spk, src = resolve_tts_speaker("mr-IN")
+    assert meta["mr-IN"]["native_verified"] is True
+    assert meta["ta-IN"]["native_verified"] is False
+    spk, src = resolve_tts_speaker("ta-IN")
     assert spk == "kavya_hi_conversational" and src == "default_fallback"
 
 

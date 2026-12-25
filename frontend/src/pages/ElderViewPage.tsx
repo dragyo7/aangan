@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useParams } from 'react-router-dom';
 import { CheckCircle2, Heart, PhoneCall, Smile, Square, Volume2 } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
+import { elderText } from '../lib/elderText';
 import type { ElderResponseType, PublicElderView, SynthesizeResponse } from '../types/api';
 
 export function ElderViewPage() {
@@ -16,6 +17,7 @@ export function ElderViewPage() {
   const [replyText, setReplyText] = useState('');
   const [sentMessage, setSentMessage] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const t = elderText(data?.language_code);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
@@ -78,7 +80,7 @@ export function ElderViewPage() {
         audio.onended = () => setPlaying(false);
         audio.onerror = () => setPlaying(false);
         await audio.play();
-        setPlayNote('Playing with Sarvam Bulbul voice.');
+        setPlayNote(t.playing);
         return;
       }
     } catch {
@@ -93,10 +95,10 @@ export function ElderViewPage() {
       utter.onend = () => setPlaying(false);
       utter.onerror = () => setPlaying(false);
       window.speechSynthesis.speak(utter);
-      setPlayNote('Reading aloud using your device voice.');
+      setPlayNote(t.deviceVoice);
     } else {
       setPlaying(false);
-      setPlayNote('Voice playback is not supported on this device.');
+      setPlayNote(t.noVoice);
     }
   };
 
@@ -104,6 +106,7 @@ export function ElderViewPage() {
     if (!token) return;
     setSending(true);
     setReplyError(null);
+    setSentMessage(null);
     try {
       await api.post(
         `/api/v1/elder-links/public/${encodeURIComponent(token)}/reply`,
@@ -113,13 +116,13 @@ export function ElderViewPage() {
         },
         { auth: false }
       );
-      setSentMessage('Your message has been sent warmly to your family!');
+      setSentMessage(t.sent);
       setReplyText('');
     } catch (err) {
       if (err instanceof ApiError && err.status === 410) {
         setLoadError(err.message);
       } else {
-        setReplyError(err instanceof Error ? err.message : 'Could not send your reply.');
+        setReplyError(t.failed);
       }
     } finally {
       setSending(false);
@@ -135,7 +138,7 @@ export function ElderViewPage() {
   if (loading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#faf7f1] p-6 text-xl text-[#1f2420]">
-        Loading your message...
+        Loading your message... आपका संदेश खुल रहा है...
       </div>
     );
   }
@@ -164,14 +167,14 @@ export function ElderViewPage() {
   }
 
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center bg-[#faf7f1] px-5 py-10 text-[#1f2420]">
+    <main lang={data.language_code} className="flex min-h-screen flex-col items-center justify-center bg-[#faf7f1] px-5 py-10 text-[#1f2420]">
       <div className="w-full max-w-xl space-y-8">
         <header className="text-center">
           <p className="text-lg font-semibold uppercase tracking-wide text-[#2f5a45]">
-            A message from {data.sender_display_name}
+            {t.from(data.sender_display_name)}
           </p>
           <h1 className="font-display mt-2 text-4xl font-semibold sm:text-5xl">
-            Namaste, {data.relative_first_name}
+            {t.greeting(data.relative_first_name)}
           </h1>
         </header>
 
@@ -188,7 +191,7 @@ export function ElderViewPage() {
             className="mt-7 flex min-h-[64px] w-full cursor-pointer items-center justify-center gap-3 rounded-2xl bg-[#2f5a45] px-6 py-4 text-xl font-semibold text-white transition-all duration-150 hover:bg-[#244736] active:scale-[0.99]"
           >
             {playing ? <Square className="h-6 w-6 fill-current" /> : <Volume2 className="h-7 w-7" />}
-            {playing ? 'Stop listening' : 'Listen to this message'}
+            {playing ? t.stop : t.listen}
           </button>
           {playNote && <p role="status" aria-live="polite" className="mt-3 text-center text-base text-[#434c44]">{playNote}</p>}
         </section>
@@ -196,7 +199,7 @@ export function ElderViewPage() {
         {/* Reply section */}
         <section className="rounded-3xl border-2 border-[#cfc6b6] bg-white p-7 shadow-sm">
           <h2 className="font-display mb-5 text-center text-3xl font-semibold">
-            Tap to send a reply
+            {t.replyTitle}
           </h2>
 
           {replyError && (
@@ -226,7 +229,7 @@ export function ElderViewPage() {
               className="flex min-h-[64px] w-full cursor-pointer items-center justify-center gap-3 rounded-2xl border-2 border-[#2f5a45] bg-[#e6efe9] px-5 py-4 text-xl font-semibold text-[#1f3d2e] transition-all duration-150 hover:bg-[#d8e7de] active:scale-[0.99] disabled:opacity-60"
             >
               <Smile className="h-7 w-7" />
-              I am doing well
+              {t.doingWell}
             </button>
 
             <button
@@ -236,7 +239,7 @@ export function ElderViewPage() {
               className="flex min-h-[64px] w-full cursor-pointer items-center justify-center gap-3 rounded-2xl border-2 border-[#a6522c] bg-[#f6e9e1] px-5 py-4 text-xl font-semibold text-[#7d3b1d] transition-all duration-150 hover:bg-[#eedbd0] active:scale-[0.99] disabled:opacity-60"
             >
               <PhoneCall className="h-7 w-7" />
-              Please call me
+              {t.callMe}
             </button>
 
             <button
@@ -246,20 +249,21 @@ export function ElderViewPage() {
               className="flex min-h-[64px] w-full cursor-pointer items-center justify-center gap-3 rounded-2xl border-2 border-[#cfc6b6] bg-[#faf7f1] px-5 py-4 text-xl font-semibold text-[#1f2420] transition-all duration-150 hover:bg-[#f3ede2] active:scale-[0.99] disabled:opacity-60"
             >
               <Heart className="h-7 w-7 text-[#a6522c]" />
-              Thinking of you too
+              {t.thinking}
             </button>
           </div>
 
           <form onSubmit={handleTextReply} className="mt-6 space-y-3 border-t border-[#e2dbcf] pt-6">
             <label htmlFor="elder-reply" className="block text-lg font-medium text-[#1f2420]">
-              Or write a short note
+              {t.writeLabel}
             </label>
             <textarea
               id="elder-reply"
               rows={2}
               value={replyText}
               onChange={(e) => setReplyText(e.target.value)}
-              placeholder="Write here..."
+              placeholder={t.writeHint}
+              maxLength={600}
               className="w-full rounded-2xl border-2 border-[#b5ab99] bg-white p-4 text-xl text-[#1f2420] focus:border-[#2f5a45] focus:outline-none"
             />
             <button
@@ -267,14 +271,13 @@ export function ElderViewPage() {
               disabled={sending || !replyText.trim()}
               className="min-h-[60px] w-full cursor-pointer rounded-2xl bg-[#a6522c] px-6 py-3 text-xl font-semibold text-white hover:opacity-95 disabled:opacity-50"
             >
-              Send my note
+              {t.send}
             </button>
           </form>
         </section>
 
         <p className="text-center text-sm text-[#535c54]">
-          This private link expires automatically and only shows this message from{' '}
-          {data.sender_display_name}.
+          {t.footer(data.sender_display_name)}
         </p>
       </div>
     </main>

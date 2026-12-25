@@ -298,3 +298,11 @@ export interface PublicElderView {
   expires_at: string;
   sarvam_tts_available: boolean;
 }
+
+export interface TranslateResponse {
+  available: boolean;
+  translated_text: string | null;
+  source_language_code: string | null;
+  provider: string;
+  notice: string | null;
+}

@@ -1,10 +1,25 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { api, getStoredToken, setStoredToken } from './api';
+import {
+  api,
+  ApiError,
+  getRefreshToken,
+  getStoredToken,
+  SESSION_EXPIRED_EVENT,
+  setRefreshToken,
+  setSessionRefresher,
+  setStoredToken,
+} from './api';
+import { clearDrafts } from './drafts';
 import type { AuthConfig, AuthSession, FamilySpace, UserMe } from '../types/api';
 
 interface AuthContextValue {
   isLoading: boolean;
+  /** Signed in, but the server could not be reached. */
+  connectionError: boolean;
+  sessionExpired: boolean;
+  demoAvailable: boolean;
+  startDemo: () => Promise<void>;
   config: AuthConfig | null;
   user: UserMe | null;
   login: (email: string, password: string) => Promise<void>;
@@ -55,14 +70,54 @@ async function supabaseAuthRequest(
   });
 }
 
+interface SupabaseSession {
+  access_token?: string;
+  refresh_token?: string;
+  error_description?: string;
+  msg?: string;
+}
+
+function storeSession(data: SupabaseSession): void {
+  setStoredToken(data.access_token ?? null);
+  setRefreshToken(data.refresh_token ?? null);
+}
+
+setSessionRefresher(async (expiredToken) => {
+  const cfg = await fetchAuthConfigOnce();
+  if (cfg.auth_mode !== 'supabase' || !cfg.supabase_url || !cfg.supabase_anon_key) return false;
+  const { supabase_url: url, supabase_anon_key: key } = cfg;
+  const run = async () => {
+    // Another tab may have refreshed already; refresh tokens work only once.
+    const current = getStoredToken();
+    if (current !== expiredToken) return Boolean(current);
+    const refreshToken = getRefreshToken();
+    if (!refreshToken) return false;
+    const resp = await supabaseAuthRequest(url, key, '/auth/v1/token?grant_type=refresh_token', {
+      refresh_token: refreshToken,
+    });
+    if (resp.status === 429 || resp.status >= 500) {
+      throw new Error('Could not reach the sign-in service. Please try again in a moment.');
+    }
+    const data = (await resp.json()) as SupabaseSession;
+    if (!resp.ok || !data.access_token) return false;
+    storeSession(data);
+    return true;
+  };
+  return navigator.locks ? navigator.locks.request('aangan-session-refresh', run) : run();
+});
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const [isLoading, setIsLoading] = useState(true);
   const [config, setConfig] = useState<AuthConfig | null>(null);
   const [user, setUser] = useState<UserMe | null>(null);
+  const [connectionError, setConnectionError] = useState(false);
+  const [sessionExpired, setSessionExpired] = useState(false);
+  const [demoAvailable, setDemoAvailable] = useState(false);
 
   const clearPrivateState = useCallback(() => {
     setStoredToken(null);
+    setRefreshToken(null);
     setUser(null);
     // Security invariant: purge ALL cached React Query data on account switch / sign-out.
     queryClient.clear();
@@ -77,10 +132,49 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const me = await api.get<UserMe>('/api/v1/auth/me');
       setUser(me);
-    } catch {
-      clearPrivateState();
+      setConnectionError(false);
+    } catch (err) {
+      // Only a rejected session signs the user out; a network blip must not.
+      if (err instanceof ApiError && err.status === 401) clearPrivateState();
+      else setConnectionError(true);
     }
   }, [clearPrivateState]);
+
+  useEffect(() => {
+    const onExpired = () => {
+      clearPrivateState();
+      setSessionExpired(true);
+    };
+    window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
+  }, [clearPrivateState]);
+
+  useEffect(() => {
+    if (user) setSessionExpired(false);
+  }, [user]);
+
+  // The no-signup demo appears once "Allow anonymous sign-ins" is on in Supabase Auth settings.
+  useEffect(() => {
+    if (config?.auth_mode !== 'supabase' || !config.supabase_url || !config.supabase_anon_key) return;
+    fetch(`${config.supabase_url.replace(/\/$/, '')}/auth/v1/settings`, { headers: { apikey: config.supabase_anon_key } })
+      .then((r) => r.json())
+      .then((s: { external?: { anonymous_users?: boolean } }) => setDemoAvailable(s.external?.anonymous_users === true))
+      .catch(() => setDemoAvailable(false));
+  }, [config]);
+
+  const startDemo = useCallback(async () => {
+    if (!config?.supabase_url || !config.supabase_anon_key) throw new Error('The demo is not available right now.');
+    queryClient.clear();
+    const resp = await supabaseAuthRequest(config.supabase_url, config.supabase_anon_key, '/auth/v1/signup', {
+      data: { display_name: 'Aarav', family_name: 'Sharma Aangan [DEMO]' },
+    });
+    const data = (await resp.json()) as SupabaseSession;
+    if (!resp.ok || !data.access_token) throw new Error('The demo is busy right now. Please try again in a minute.');
+    storeSession(data);
+    await api.get<UserMe>('/api/v1/auth/me');
+    await api.post('/api/v1/demo/seed');
+    setUser(await api.get<UserMe>('/api/v1/auth/me'));
+  }, [config, queryClient]);
 
   useEffect(() => {
     let active = true;
@@ -111,11 +205,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           '/auth/v1/token?grant_type=password',
           { email, password }
         );
-        const data = (await resp.json()) as { access_token?: string; error_description?: string; msg?: string };
+        const data = (await resp.json()) as SupabaseSession;
         if (!resp.ok || !data.access_token) {
           throw new Error(data.error_description ?? data.msg ?? 'Incorrect email or password.');
         }
-        setStoredToken(data.access_token);
+        storeSession(data);
         const me = await api.get<UserMe>('/api/v1/auth/me');
         setUser(me);
         return;
@@ -145,17 +239,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           {
             email: payload.email,
             password: payload.password,
-            data: { display_name: payload.display_name },
+            // Kept in the login so the details survive the email confirmation step.
+            data: {
+              display_name: payload.display_name,
+              family_name: payload.family_name,
+              preferred_language: payload.preferred_language,
+            },
           }
         );
-        const data = (await resp.json()) as { access_token?: string; error_description?: string; msg?: string };
+        const data = (await resp.json()) as SupabaseSession;
         if (!resp.ok) {
           throw new Error(data.error_description ?? data.msg ?? 'Could not create account.');
         }
         if (!data.access_token) {
           throw new Error('Account created! Please check your email to confirm before signing in.');
         }
-        setStoredToken(data.access_token);
+        storeSession(data);
         await api.patch<FamilySpace>('/api/v1/auth/onboarding', {
           display_name: payload.display_name,
           family_name: payload.family_name,
@@ -231,6 +330,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       // Clear local session regardless of network outcome
     }
+    clearDrafts();
     clearPrivateState();
   }, [config, clearPrivateState]);
 
@@ -242,6 +342,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     <AuthContext.Provider
       value={{
         isLoading,
+        connectionError,
+        sessionExpired,
+        demoAvailable,
+        startDemo,
         config,
         user,
         login,

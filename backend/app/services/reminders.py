@@ -13,7 +13,11 @@ def ensure_utc(dt: datetime) -> datetime:
 def advance_due_date(current_due: datetime, cadence: str, from_now: datetime | None = None) -> datetime:
     """Deterministically advance a recurring reminder's next due date."""
     base = ensure_utc(from_now or datetime.now(timezone.utc))
-    anchor = max(ensure_utc(current_due), base) if cadence != "once" else ensure_utc(current_due)
+    due = ensure_utc(current_due)
+    # When completed late, count from today but keep the time of day the user chose.
+    anchor = due if cadence == "once" or due >= base else base.replace(
+        hour=due.hour, minute=due.minute, second=due.second, microsecond=due.microsecond
+    )
 
     if cadence == "daily":
         return anchor + timedelta(days=1)

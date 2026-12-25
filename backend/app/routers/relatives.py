@@ -178,6 +178,11 @@ def update_relative(
         if old_self:
             old_self.is_self = False
 
+    # Required columns: null means "leave unchanged".
+    for key in ("full_name", "gender", "preferred_language", "is_self"):
+        if key in data and data[key] is None:
+            data.pop(key)
+
     override_changed = "relationship_override" in data and data["relationship_override"] != rel.relationship_override
 
     for key, val in data.items():

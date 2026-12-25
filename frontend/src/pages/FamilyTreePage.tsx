@@ -54,7 +54,9 @@ export function FamilyTreePage() {
 
   const deleteEdgeMut = useMutation({
     mutationFn: (edgeId: string) => api.del(`/api/v1/relationships/${edgeId}`),
+    onError: (err) => setEdgeError(err instanceof Error ? err.message : 'Could not remove connection.'),
     onSuccess: () => {
+      setEdgeError(null);
       void qc.invalidateQueries({ queryKey: ['tree'] });
       void qc.invalidateQueries({ queryKey: ['relatives'] });
     },

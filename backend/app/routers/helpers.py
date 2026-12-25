@@ -178,5 +178,12 @@ def enrich_reminder(
     return out
 
 
+TIMELINE_SUMMARY_MAX = 400  # Mirrors the CHECK constraint on public.timeline_events.summary
+
+
+def clip_summary(text: str) -> str:
+    return text if len(text) <= TIMELINE_SUMMARY_MAX else text[: TIMELINE_SUMMARY_MAX - 1] + "…"
+
+
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)

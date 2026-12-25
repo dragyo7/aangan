@@ -13,7 +13,7 @@ from app.auth import AuthenticatedUser, ensure_family_space, get_current_user, h
 from app.config import Settings, get_settings
 from app.database import get_db
 from app.models import ElderLink, ElderResponse, Relative, TimelineEvent
-from app.routers.helpers import get_owned_relative, utcnow
+from app.routers.helpers import clip_summary, get_owned_relative, utcnow
 from app.security import client_ip, rate_limiter
 from app.schemas import (
     ElderLinkCreatedOut,
@@ -210,7 +210,8 @@ def public_submit_elder_reply(
             owner_id=link.owner_id,
             relative_id=rel.id,
             event_type="elder_replied",
-            summary=f"{rel.full_name} replied: \"{resp.message or body.response_type}\"",
+            # timeline_events.summary is capped at 400 chars in Postgres; the full reply lives in elder_responses.
+            summary=clip_summary(f"{rel.full_name} replied: \"{resp.message or body.response_type}\""),
             reference_id=link.id,
         )
     )

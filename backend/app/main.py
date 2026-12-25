@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import logging
+import re
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import DataError
 
 from app.ai.client import close_sarvam_client, init_sarvam_client
 from app.config import get_settings
@@ -13,6 +15,13 @@ from app.database import init_db
 from app.routers import auth, dashboard, demo, elder, memories, notes, relationships, relatives, reminders, voice
 
 logger = logging.getLogger("aangan.api")
+
+_ELDER_TOKEN_PATH = re.compile(r"(/elder-links/public/)[^/]+")
+
+
+def loggable_path(path: str) -> str:
+    """Elder link tokens are credentials: keep them out of logs."""
+    return _ELDER_TOKEN_PATH.sub(r"\1[redacted]", path)
 
 
 @asynccontextmanager
@@ -59,10 +68,16 @@ def create_app() -> FastAPI:
                 response.headers["Cache-Control"] = "no-store, private"
         return response
 
+    @app.exception_handler(DataError)
+    async def invalid_data_handler(request: Request, exc: DataError):  # type: ignore[no-untyped-def]
+        # e.g. a malformed UUID in the path, which Postgres rejects.
+        logger.warning("Rejected invalid data on %s %s", request.method, loggable_path(request.url.path))
+        return JSONResponse(status_code=400, content={"detail": "That request contains invalid data."})
+
     @app.exception_handler(Exception)
     async def safe_exception_handler(request: Request, exc: Exception):  # type: ignore[no-untyped-def]
         # Log only exception type/route server-side; never log raw messages that may contain DSNs or secrets.
-        logger.error("Unhandled %s on %s %s", type(exc).__name__, request.method, request.url.path)
+        logger.error("Unhandled %s on %s %s", type(exc).__name__, request.method, loggable_path(request.url.path))
         return JSONResponse(
             status_code=500,
             content={"detail": "Something went wrong on our side. Please try again."},

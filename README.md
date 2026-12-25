@@ -40,7 +40,7 @@ Call-Family-More/
 │   │   ├── services/            # Deterministic reminders & timeline aggregation
 │   │   └── routers/             # auth (+ DELETE /me), dashboard, relatives, relationships (+ cycle BFS),
 │   │                            # reminders, notes, memories, voice (rate-limited), elder, demo
-│   └── tests/                   # 29 backend tests (kinship, security, JWKS, Sarvam mocks, deletion)
+│   └── tests/                   # Backend tests (kinship, security, JWKS, Sarvam mocks, deletion, Postgres)
 ├── frontend/                    # React 19 + TypeScript + Vite 6 + Tailwind CSS v4 + Radix UI
 │   │                            # + React Flow family tree (lazy-split) + TanStack Query + PWA shell
 │   └── src/
@@ -53,7 +53,8 @@ Call-Family-More/
 │   ├── config.toml
 │   └── migrations/
 │       ├── 20261225000001_initial_schema.sql   # Full Postgres schema + strict RLS policies
-│       └── 20261225000002_add_fk_indexes.sql   # Foreign-key performance indexes
+│       ├── 20261225000002_add_fk_indexes.sql   # Foreign-key performance indexes
+│       └── 20261225000003_same_owner_fks.sql   # Rows can only reference their own family's rows
 ├── openspec/                    # Living requirements spec & ADR 0001 (FastAPI contingency)
 ├── scripts/                     # Live external integration verification harness
 ├── tests/e2e/                   # Playwright end-to-end verification + screenshots
@@ -110,7 +111,7 @@ npm run dev
 - App: `http://localhost:5173`
 
 ### 4. Production Deployment (Vercel Services + Supabase)
-1. Apply both migrations in `supabase/migrations/` to your Supabase PostgreSQL project (`initial_schema` + `add_fk_indexes`).
+1. Apply all migrations in `supabase/migrations/` to your Supabase PostgreSQL project in order.
 2. Set these **environment variables** in Vercel (or Render/Railway for split hosting — see [STAGING_DEPLOYMENT.md](STAGING_DEPLOYMENT.md)):
    - `AUTH_MODE=supabase` *(Note: `AUTH_MODE=local` is automatically rejected when `APP_ENV=production`.)*
    - `DATABASE_URL` → Supabase Session/Transaction Pooler URI (`postgresql+psycopg://...`, `prepare_threshold=None` and `NullPool` auto-enabled on Vercel)
@@ -132,6 +133,9 @@ cd backend && python -m pytest -v
 
 # Frontend typecheck, unit tests, production build & dependency audit
 cd frontend && npm run typecheck && npm test && npm run build && npm audit
+
+# Postgres-only checks (disposable database: its public and auth schemas are reset!)
+cd backend && TEST_POSTGRES_URL=postgresql://user:pass@localhost:5432/aangan_test python -m pytest tests/test_postgres.py
 
 # End-to-end Playwright verification (with backend & frontend running)
 python tests/e2e/test_aangan_e2e.py

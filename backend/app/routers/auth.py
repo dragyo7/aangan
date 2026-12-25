@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import logging
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.auth import (
@@ -39,6 +42,8 @@ from app.schemas import (
     RegisterIn,
     UserMeOut,
 )
+
+logger = logging.getLogger("aangan.auth")
 
 router = APIRouter(prefix="/auth", tags=["Auth & Onboarding"])
 
@@ -166,7 +171,15 @@ def get_me(
     db: Annotated[Session, Depends(get_db)],
 ) -> UserMeOut:
     default_name = (user.email or "Family Member").split("@")[0].title()
-    space = ensure_family_space(db, user.user_id, display_name=default_name)
+    space = ensure_family_space(
+        db,
+        user.user_id,
+        display_name=user.profile.get("display_name", default_name),
+        family_name=user.profile.get("family_name", "Our Aangan"),
+        preferred_language=user.profile.get("preferred_language", "en-IN"),
+    )
+    # Serialise parallel first requests so only one Self node is created (no-op on SQLite).
+    db.query(FamilySpace.id).filter(FamilySpace.id == space.id).with_for_update().first()
 
     # Ensure a self node exists for Supabase-provisioned accounts as well.
     self_rel = db.query(Relative).filter(Relative.owner_id == user.user_id, Relative.is_self == True).first()  # noqa: E712
@@ -181,7 +194,7 @@ def get_me(
                 preferred_language=space.preferred_language,
             )
         )
-        db.commit()
+    db.commit()
 
     return UserMeOut(
         user_id=user.user_id,
@@ -367,6 +380,20 @@ def export_my_data(
     }
 
 
+def _delete_supabase_identity(db: Session, user_id: str) -> bool:
+    """Remove the login row itself. Needs the backend's own database role; no service key involved."""
+    if db.get_bind().dialect.name != "postgresql":
+        return False
+    try:
+        result = db.execute(text("delete from auth.users where id = cast(:uid as uuid)"), {"uid": user_id})
+        db.commit()
+        return bool(result.rowcount)
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.warning("Could not delete login identity: %s", type(exc).__name__)
+        return False
+
+
 @router.delete("/me")
 def delete_my_data(
     user: Annotated[AuthenticatedUser, Depends(get_current_user)],
@@ -409,6 +436,11 @@ def delete_my_data(
         }
 
     db.commit()
+    if _delete_supabase_identity(db, uid):
+        return {
+            "status": "deleted",
+            "message": "Your account and all family data have been permanently deleted.",
+        }
     return {
         "status": "deleted",
         "message": (

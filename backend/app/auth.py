@@ -7,7 +7,7 @@ import json
 import secrets
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Annotated, Any
 
@@ -15,6 +15,7 @@ import httpx
 import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
@@ -35,6 +36,22 @@ class AuthenticatedUser:
     email: str | None = None
     jti: str | None = None
     exp: int | None = None
+    # Signup details from Supabase. The user can edit these: treat as display text only.
+    profile: dict[str, str] = field(default_factory=dict)
+
+
+_PROFILE_LIMITS = {"display_name": 120, "family_name": 120, "preferred_language": 16}
+
+
+def _profile_from_metadata(metadata: Any) -> dict[str, str]:
+    if not isinstance(metadata, dict):
+        return {}
+    out: dict[str, str] = {}
+    for key, limit in _PROFILE_LIMITS.items():
+        value = metadata.get(key)
+        if isinstance(value, str) and value.replace("\x00", "").strip():
+            out[key] = value.replace("\x00", "").strip()[:limit]
+    return out
 
 
 class _JWKSCache:
@@ -269,7 +286,17 @@ def ensure_family_space(
             onboarding_completed=False,
         )
         db.add(space)
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError as exc:
+            # Either a parallel first request created it, or the login identity was deleted.
+            db.rollback()
+            space = db.query(FamilySpace).filter(FamilySpace.owner_id == user_id).first()
+            if space is None:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED, detail="Account no longer exists."
+                ) from exc
+            return space
         db.refresh(space)
     return space
 
@@ -293,7 +320,11 @@ def _verify_supabase_token(token: str, settings: Settings) -> AuthenticatedUser:
                 expected_issuer=expected_iss,
                 expected_audience="authenticated",
             )
-            return AuthenticatedUser(user_id=str(payload["sub"]), email=payload.get("email"))
+            return AuthenticatedUser(
+                user_id=str(payload["sub"]),
+                email=payload.get("email"),
+                profile=_profile_from_metadata(payload.get("user_metadata")),
+            )
         except (jwt.PyJWTError, ValueError, httpx.HTTPError):
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired Supabase session.")
 
@@ -309,7 +340,11 @@ def _verify_supabase_token(token: str, settings: Settings) -> AuthenticatedUser:
             sub = payload.get("sub")
             if not sub:
                 raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid Supabase token.")
-            return AuthenticatedUser(user_id=str(sub), email=payload.get("email"))
+            return AuthenticatedUser(
+                user_id=str(sub),
+                email=payload.get("email"),
+                profile=_profile_from_metadata(payload.get("user_metadata")),
+            )
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired Supabase token.") from exc
 
@@ -337,7 +372,11 @@ def _verify_supabase_token(token: str, settings: Settings) -> AuthenticatedUser:
     if resp.status_code != 200:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired session.")
     data = resp.json()
-    return AuthenticatedUser(user_id=str(data["id"]), email=data.get("email"))
+    return AuthenticatedUser(
+        user_id=str(data["id"]),
+        email=data.get("email"),
+        profile=_profile_from_metadata(data.get("user_metadata")),
+    )
 
 
 def get_current_user(

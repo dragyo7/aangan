@@ -86,7 +86,7 @@
 platform win32 -- Python 3.12.10, pytest-8.3.4, pluggy-1.5.0
 collected 62 items
 ... (all 62 tests PASSED) ...
-C:\Users\ABHYUDAYA\AppData\Roaming\Python\Python312\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+%APPDATA%\Python\Python312\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
 ======================= 62 passed, 1 warning in 12.10s ========================
 ```
 

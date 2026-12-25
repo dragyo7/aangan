@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { Bell, CheckCircle2, Pause, Play, Plus, Trash2 } from 'lucide-react';
+import { CalendarPlus, Bell, CheckCircle2, Pause, Play, Plus, Trash2 } from 'lucide-react';
+import { googleCalendarUrl } from '../lib/share';
 import { api } from '../lib/api';
 import type { Relative, Reminder, ReminderCadence } from '../types/api';
 import { formatDueDate } from '../lib/utils';
@@ -184,6 +185,17 @@ export function RemindersPage() {
                     <CheckCircle2 className="h-3.5 w-3.5" />
                     Mark contacted
                   </Button>
+                )}
+                {!rem.is_paused && (
+                  <a
+                    href={googleCalendarUrl(rem)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-xs font-medium text-ink hover:bg-courtyard"
+                  >
+                    <CalendarPlus className="h-3.5 w-3.5" />
+                    Add to Google Calendar
+                  </a>
                 )}
                 <Button size="sm" variant="outline" onClick={() => togglePause.mutate(rem)}>
                   {rem.is_paused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}

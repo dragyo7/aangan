@@ -198,6 +198,16 @@ def delete_note(
     )
     if note is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Note not found.")
+    # Memories cascade with the note, so remove the timeline events of both.
+    memory_ids = [
+        row[0]
+        for row in db.query(Memory.id)
+        .filter(Memory.owner_id == user.user_id, Memory.source_note_id == note.id)
+        .all()
+    ]
+    db.query(TimelineEvent).filter(
+        TimelineEvent.owner_id == user.user_id, TimelineEvent.reference_id.in_([note.id, *memory_ids])
+    ).delete(synchronize_session=False)
     db.delete(note)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

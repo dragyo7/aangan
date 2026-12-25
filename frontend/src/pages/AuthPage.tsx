@@ -20,11 +20,12 @@ function parseHashParams(): URLSearchParams {
 }
 
 export function AuthPage() {
-  const { login, register, requestPasswordReset, completePasswordReset } = useAuth();
+  const { login, register, requestPasswordReset, completePasswordReset, sessionExpired, demoAvailable, startDemo } =
+    useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
-  const [mode, setMode] = useState<AuthMode>('register');
+  const [mode, setMode] = useState<AuthMode>(sessionExpired ? 'login' : 'register');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -33,7 +34,9 @@ export function AuthPage() {
   const [familyName, setFamilyName] = useState('');
   const [language, setLanguage] = useState('en-IN');
   const [recoveryToken, setRecoveryToken] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(
+    sessionExpired ? 'Your session ended. Sign in again; any unsaved note is still here in this tab.' : null
+  );
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -76,6 +79,20 @@ export function AuthPage() {
     setRecoveryToken(null);
     setPassword('');
     setConfirmPassword('');
+  };
+
+  const handleDemo = async () => {
+    setError(null);
+    setNotice(null);
+    setSubmitting(true);
+    try {
+      await startDemo();
+      navigate('/');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not open the demo.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleSubmit = async (e: FormEvent) => {
@@ -401,6 +418,19 @@ export function AuthPage() {
                   ? 'Send reset link'
                   : 'Save new password'}
               </Button>
+
+              {demoAvailable && (mode === 'register' || mode === 'login') && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="lg"
+                  className="w-full"
+                  disabled={submitting}
+                  onClick={() => void handleDemo()}
+                >
+                  Try a sample family, no signup
+                </Button>
+              )}
 
               {(mode === 'forgot' || mode === 'reset') && (
                 <button

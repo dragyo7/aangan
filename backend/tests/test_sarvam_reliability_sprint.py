@@ -388,7 +388,7 @@ def test_language_aware_speaker_resolution_and_overrides():
     assert spk_en == "simran_en_customer" and src_en == "verified_lang_map"
 
     spk_mr, src_mr = resolve_tts_speaker("mr-IN")
-    assert spk_mr == "kavya_hi_conversational" and src_mr == "default_fallback"
+    assert spk_mr == "ishita_mr_conversational" and src_mr == "verified_lang_map"
 
     spk_bad, src_bad = resolve_tts_speaker("en-IN", requested_speaker="kavya")
     assert spk_bad == "simran_en_customer" and src_bad == "verified_lang_map"

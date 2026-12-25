@@ -202,6 +202,18 @@ def is_unsafe_proposal_text(text: str) -> bool:
     return contains_sensitive_data(text) or contains_prompt_injection(text)
 
 
+_SENTENCE_SPLIT = re.compile(r"(?<=[.!?।\n])\s*")
+
+
+def redact_sensitive_sentences(text: str) -> str:
+    """Drop sentences holding credentials before text is sent to any external model."""
+    if not contains_sensitive_data(text):
+        return text.strip()
+    kept = " ".join(s.strip() for s in _SENTENCE_SPLIT.split(text) if s.strip() and not contains_sensitive_data(s))
+    # A secret can span a sentence break: if the remainder still looks sensitive, send nothing.
+    return "" if contains_sensitive_data(kept) else kept
+
+
 def filter_memory_proposals(
     proposals: list[ProposedMemoryDTO],
 ) -> tuple[list[ProposedMemoryDTO], int]:

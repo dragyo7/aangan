@@ -84,11 +84,11 @@ def main() -> None:
         elder_ctx = browser.new_context(viewport={"width": 430, "height": 844})
         elder_page = elder_ctx.new_page()
         elder_page.goto(share_url, wait_until="networkidle")
-        expect(elder_page.get_by_text("Namaste, Dadi ji")).to_be_visible()
+        expect(elder_page.get_by_text("नमस्ते, Dadi ji")).to_be_visible()
         # Privacy check: private medical/note details MUST NOT leak to elder view
         assert "eye checkup" not in elder_page.content().lower()
-        elder_page.get_by_role("button", name="Please call me").click()
-        expect(elder_page.get_by_text("Your message has been sent warmly to your family!")).to_be_visible()
+        elder_page.get_by_role("button", name="मुझे फ़ोन करो").click()
+        expect(elder_page.get_by_text("आपका संदेश परिवार तक पहुँच गया!")).to_be_visible()
         elder_page.screenshot(path=str(SCREENSHOT_DIR / "06_elder_view_mobile.png"))
 
         # Revoke link from Settings

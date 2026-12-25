@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
@@ -27,6 +27,7 @@ import type {
   PrepCard,
   ReminderCadence,
   TimelineItem,
+  TranslateResponse,
 } from '../types/api';
 import {
   cleanCategory,
@@ -51,7 +52,18 @@ import {
 } from '../components/ui';
 import { MemoryProposalList } from '../components/MemoryProposalList';
 import { RelativeFormDialog } from '../components/RelativeFormDialog';
+import { loadDraft, saveDraft } from '../lib/drafts';
+import { sourceLanguage, whatsappShareUrl } from '../lib/share';
 import { VoiceRecorder } from '../components/VoiceRecorder';
+
+function MutationError({ error }: { error: Error | null }) {
+  if (!error) return null;
+  return (
+    <p role="alert" className="mt-2 rounded-xl bg-clay-red-soft px-3.5 py-2 text-xs text-clay-red">
+      {error.message}
+    </p>
+  );
+}
 
 export function RelativeProfilePage() {
   const { id } = useParams<{ id: string }>();
@@ -59,7 +71,7 @@ export function RelativeProfilePage() {
   const qc = useQueryClient();
 
   // Note composer state
-  const [noteContent, setNoteContent] = useState('');
+  const [noteContent, setNoteContent] = useState(() => loadDraft(id ?? ''));
   const [noteSource, setNoteSource] = useState<'typed' | 'voice'>('typed');
   const [originalTranscript, setOriginalTranscript] = useState<string | null>(null);
   const [voiceDuration, setVoiceDuration] = useState<number | null>(null);
@@ -97,6 +109,10 @@ export function RelativeProfilePage() {
   const [editingMemoryId, setEditingMemoryId] = useState<string | null>(null);
   const [editingMemoryText, setEditingMemoryText] = useState('');
   const [profileError, setProfileError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (id) saveDraft(id, noteContent);
+  }, [id, noteContent]);
 
   const { data: prep, isLoading, error, refetch } = useQuery({
     queryKey: ['prep-card', id],
@@ -209,6 +225,7 @@ export function RelativeProfilePage() {
   const deleteRelativeMut = useMutation({
     mutationFn: () => api.del(`/api/v1/relatives/${id}`),
     onSuccess: () => {
+      if (id) saveDraft(id, '');
       void qc.invalidateQueries({ queryKey: ['relatives'] });
       void qc.invalidateQueries({ queryKey: ['dashboard'] });
       void qc.invalidateQueries({ queryKey: ['tree'] });
@@ -218,7 +235,11 @@ export function RelativeProfilePage() {
 
   const contactedMut = useMutation({
     mutationFn: () => api.post(`/api/v1/relatives/${id}/contacted`),
-    onSuccess: invalidateAll,
+    onSuccess: () => {
+      setProfileError(null);
+      invalidateAll();
+    },
+    onError: (err) => setProfileError(err instanceof Error ? err.message : 'Could not mark as contacted.'),
   });
 
   const addDateMut = useMutation({
@@ -272,7 +293,30 @@ export function RelativeProfilePage() {
     mutationFn: (linkId: string) => api.post(`/api/v1/elder-links/${linkId}/revoke`),
     onSuccess: () => {
       setFreshShare(null);
+      setProfileError(null);
       invalidateAll();
+    },
+    onError: (err) => setProfileError(err instanceof Error ? err.message : 'Could not revoke link.'),
+  });
+
+  // Keeps the original so the sender can undo; nothing is sent until they generate the link.
+  const [untranslated, setUntranslated] = useState<string | null>(null);
+  const translateMut = useMutation({
+    mutationFn: async () => {
+      const text = elderMessage.trim();
+      const res = await api.post<TranslateResponse>('/api/v1/voice/translate', {
+        text,
+        source_language_code: sourceLanguage(text, elderLang),
+        target_language_code: elderLang,
+      });
+      if (!res.available || !res.translated_text) {
+        throw new Error(res.notice ?? 'Translation is unavailable right now. You can write the message yourself.');
+      }
+      return res.translated_text;
+    },
+    onSuccess: (translated) => {
+      setUntranslated(elderMessage);
+      setElderMessage(translated.slice(0, 800));
     },
   });
 
@@ -347,6 +391,9 @@ export function RelativeProfilePage() {
                     `Namaste ${relative.nickname ?? relative.full_name.split(' ')[0]}! Thinking of you today—hope you are keeping well.`
                   );
                   setFreshShare(null);
+                  setUntranslated(null);
+                  translateMut.reset();
+                  createElderMut.reset();
                   setElderOpen(true);
                 }}
               >
@@ -632,12 +679,12 @@ export function RelativeProfilePage() {
                 )}
 
                 {noteNotice && (
-                  <div className="rounded-xl bg-tulsi-soft/70 px-3.5 py-2 text-xs text-tulsi">
+                  <div role="status" className="rounded-xl bg-tulsi-soft/70 px-3.5 py-2 text-xs text-tulsi">
                     {noteNotice}
                   </div>
                 )}
                 {noteError && (
-                  <div className="rounded-xl bg-clay-red-soft px-3.5 py-2 text-xs text-clay-red">
+                  <div role="alert" className="rounded-xl bg-clay-red-soft px-3.5 py-2 text-xs text-clay-red">
                     {noteError}
                   </div>
                 )}
@@ -859,6 +906,7 @@ export function RelativeProfilePage() {
         title={`Remove ${relative.full_name}?`}
         description="This permanently deletes their profile along with all dependent relationships, conversation notes, memories, reminders, dates, timeline events, and elder links."
       >
+        <MutationError error={deleteRelativeMut.error} />
         <div className="flex justify-end gap-2 pt-2">
           <Button variant="ghost" onClick={() => setDeleteOpen(false)}>
             Cancel
@@ -902,6 +950,7 @@ export function RelativeProfilePage() {
               onChange={(e) => setDateValue(e.target.value)}
             />
           </div>
+          <MutationError error={addDateMut.error} />
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={() => setDateOpen(false)}>
               Cancel
@@ -969,6 +1018,7 @@ export function RelativeProfilePage() {
               placeholder="Optional memory prompt"
             />
           </div>
+          <MutationError error={addReminderMut.error} />
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={() => setRemOpen(false)}>
               Cancel
@@ -1005,6 +1055,15 @@ export function RelativeProfilePage() {
             </div>
             <div className="flex flex-wrap justify-between gap-2 pt-2">
               <a
+                href={whatsappShareUrl(freshShare.share_url)}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-tulsi px-4 text-sm font-medium text-white hover:opacity-95"
+              >
+                <MessageCircle className="h-4 w-4" />
+                Share on WhatsApp
+              </a>
+              <a
                 href={freshShare.share_url}
                 target="_blank"
                 rel="noreferrer"
@@ -1031,8 +1090,41 @@ export function RelativeProfilePage() {
                 rows={3}
                 required
                 value={elderMessage}
+                maxLength={800}
                 onChange={(e) => setElderMessage(e.target.value)}
               />
+              {(untranslated !== null || sourceLanguage(elderMessage, elderLang) !== elderLang) && (
+                <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-muted">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={
+                      translateMut.isPending ||
+                      !elderMessage.trim() ||
+                      sourceLanguage(elderMessage, elderLang) === elderLang
+                    }
+                    onClick={() => translateMut.mutate()}
+                  >
+                    {translateMut.isPending ? 'Translating...' : `Translate to ${languageLabel(elderLang)}`}
+                  </Button>
+                  {untranslated !== null && (
+                    <>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setElderMessage(untranslated);
+                          setUntranslated(null);
+                        }}
+                      >
+                        Undo
+                      </Button>
+                      <span role="status">Translated by Sarvam. Please read it before sharing.</span>
+                    </>
+                  )}
+                </div>
+              )}
+              <MutationError error={translateMut.error} />
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
@@ -1063,6 +1155,7 @@ export function RelativeProfilePage() {
                 </Select>
               </div>
             </div>
+            <MutationError error={createElderMut.error} />
             <div className="flex justify-end gap-2">
               <Button variant="ghost" onClick={() => setElderOpen(false)}>
                 Cancel

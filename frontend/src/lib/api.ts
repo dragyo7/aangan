@@ -1,5 +1,7 @@
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '');
 const TOKEN_KEY = 'aangan_access_token';
+const REFRESH_KEY = 'aangan_refresh_token';
+export const SESSION_EXPIRED_EVENT = 'aangan:session-expired';
 
 export function getStoredToken(): string | null {
   try {
@@ -21,6 +23,47 @@ export function setStoredToken(token: string | null): void {
   }
 }
 
+export function getRefreshToken(): string | null {
+  try {
+    return localStorage.getItem(REFRESH_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setRefreshToken(token: string | null): void {
+  try {
+    if (token) localStorage.setItem(REFRESH_KEY, token);
+    else localStorage.removeItem(REFRESH_KEY);
+  } catch {
+    // Ignore storage errors (private mode)
+  }
+}
+
+/** Swaps an expired token for a fresh one. Resolves false when the user must sign in again. */
+type SessionRefresher = (expiredToken: string) => Promise<boolean>;
+let sessionRefresher: SessionRefresher | null = null;
+let refreshing: Promise<boolean> | null = null;
+
+export function setSessionRefresher(fn: SessionRefresher): void {
+  sessionRefresher = fn;
+}
+
+function refreshOnce(expiredToken: string): Promise<boolean> {
+  if (!sessionRefresher) return Promise.resolve(false);
+  refreshing ??= sessionRefresher(expiredToken).finally(() => {
+    refreshing = null;
+  });
+  return refreshing;
+}
+
+function errorMessage(data: unknown, status: number): string {
+  const detail = typeof data === 'object' && data !== null && 'detail' in data ? data.detail : null;
+  if (typeof detail === 'string') return detail;
+  if (Array.isArray(detail)) return 'Please check the details you entered and try again.';
+  return `Request failed (${status})`;
+}
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -35,18 +78,22 @@ export async function apiRequest<T>(
   { auth = true }: { auth?: boolean } = {}
 ): Promise<T> {
   const headers = new Headers(options.headers);
-  if (auth) {
-    const token = getStoredToken();
-    if (token) headers.set('Authorization', `Bearer ${token}`);
-  }
   if (options.body && !(options.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
 
-  const resp = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers,
-  });
+  const send = () => {
+    const token = auth ? getStoredToken() : null;
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+    return fetch(`${API_BASE}${path}`, { ...options, headers });
+  };
+
+  const usedToken = auth ? getStoredToken() : null;
+  let resp = await send();
+  if (resp.status === 401 && usedToken) {
+    if (await refreshOnce(usedToken)) resp = await send();
+    if (resp.status === 401) window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+  }
 
   if (resp.status === 204) {
     return undefined as T;
@@ -61,11 +108,7 @@ export async function apiRequest<T>(
   }
 
   if (!resp.ok) {
-    const detail =
-      typeof data === 'object' && data !== null && 'detail' in data
-        ? String((data as { detail: unknown }).detail)
-        : `Request failed (${resp.status})`;
-    throw new ApiError(resp.status, detail);
+    throw new ApiError(resp.status, errorMessage(data, resp.status));
   }
 
   return data as T;
