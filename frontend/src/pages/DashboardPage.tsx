@@ -136,7 +136,7 @@ export function DashboardPage() {
       ) : (
         <div className="grid gap-6 lg:grid-cols-3">
           {/* Left 2 Columns */}
-          <div className="space-y-6 lg:col-span-2">
+          <div className="min-w-0 space-y-6 lg:col-span-2">
             {/* Due & Upcoming Reminders */}
             <Card className="p-5 sm:p-6">
               <div className="mb-4 flex items-center justify-between">
@@ -254,7 +254,7 @@ export function DashboardPage() {
           </div>
 
           {/* Right Column */}
-          <div className="space-y-6">
+          <div className="min-w-0 space-y-6">
             {/* Important Dates */}
             <Card className="p-5">
               <div className="mb-3 flex items-center gap-2">

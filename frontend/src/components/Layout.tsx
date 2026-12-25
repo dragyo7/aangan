@@ -116,7 +116,7 @@ export function Layout() {
       </header>
 
       {/* Main Content */}
-      <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-6xl flex-1 px-4 pb-24 pt-6 focus:outline-none md:px-8 md:pb-12 md:pt-8">
+      <main id="main-content" tabIndex={-1} className="mx-auto w-full min-w-0 max-w-6xl flex-1 overflow-x-clip px-4 pb-24 pt-6 focus:outline-none md:px-8 md:pb-12 md:pt-8">
         <Outlet />
       </main>
 

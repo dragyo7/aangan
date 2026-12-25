@@ -32,7 +32,7 @@ def main() -> None:
         page.get_by_label("Your name").fill("Aarav Sharma")
         page.get_by_label("Family space name").fill("Sharma Aangan")
         page.get_by_label("Email").fill(email)
-        page.get_by_label("Password").fill("StrongPass123!")
+        page.get_by_label("Password", exact=True).fill("StrongPass123!")
         page.get_by_role("button", name="Open your private Aangan").click()
         page.wait_for_url("**/onboarding")
         page.screenshot(path=str(SCREENSHOT_DIR / "02_onboarding.png"))
@@ -100,7 +100,7 @@ def main() -> None:
 
         # Verify revoked link is inaccessible
         elder_page.reload(wait_until="networkidle")
-        expect(elder_page.get_by_text("Link unavailable")).to_be_visible()
+        expect(elder_page.get_by_text("This family link has ended")).to_be_visible()
         elder_ctx.close()
 
         # 6. Verify Reminders page & Delete a relative cleanly
@@ -124,10 +124,10 @@ def main() -> None:
         mobile_ctx = browser.new_context(viewport={"width": 390, "height": 844})
         mobile_page = mobile_ctx.new_page()
         mobile_page.goto(f"{BASE_URL}/auth", wait_until="networkidle")
-        mobile_page.get_by_role("button", name="Sign in").click()
+        mobile_page.get_by_role("tab", name="Sign in").click()
         mobile_page.get_by_label("Email").fill(email)
-        mobile_page.get_by_label("Password").fill("StrongPass123!")
-        mobile_page.get_by_role("button", name="Sign in").last.click()
+        mobile_page.get_by_label("Password", exact=True).fill("StrongPass123!")
+        mobile_page.get_by_role("button", name="Sign in to Aangan").click()
         mobile_page.wait_for_url(f"{BASE_URL}/")
         mobile_page.screenshot(path=str(SCREENSHOT_DIR / "08_dashboard_mobile.png"))
         mobile_ctx.close()

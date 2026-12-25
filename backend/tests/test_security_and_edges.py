@@ -347,3 +347,46 @@ def test_voice_endpoints_are_rate_limited(client: TestClient):
         )
         statuses.append(r.status_code)
     assert 429 in statuses
+
+
+def test_prep_card_starter_cache_invalidates_on_memory_change(client: TestClient, monkeypatch):
+    from app.ai.base import ProposedStarterDTO, StarterGenerationResult
+    from app.ai.fallback import FallbackAIProvider
+    from app.routers.relatives import clear_starter_cache
+
+    clear_starter_cache()
+    calls = {"count": 0}
+    orig = FallbackAIProvider.generate_conversation_starters
+
+    async def spy(self, *args, **kwargs):
+        calls["count"] += 1
+        return await orig(self, *args, **kwargs)
+
+    monkeypatch.setattr(FallbackAIProvider, "generate_conversation_starters", spy)
+
+    _tok, headers = _register(client, "cachetest@example.com")
+    rel = client.post("/api/v1/relatives", headers=headers, json={"full_name": "Dadi Cache"}).json()
+
+    # First call hits provider
+    assert client.get(f"/api/v1/relatives/{rel['id']}/prep-card", headers=headers).status_code == 200
+    assert calls["count"] == 1
+
+    # Second identical call serves cache (no duplicate provider call)
+    assert client.get(f"/api/v1/relatives/{rel['id']}/prep-card", headers=headers).status_code == 200
+    assert calls["count"] == 1
+
+    # Adding a note changes the content-addressed cache key -> MUST recompute!
+    client.post(
+        "/api/v1/notes",
+        headers=headers,
+        json={"relative_id": rel["id"], "content": "She loves planting jasmine.", "auto_propose_memories": False},
+    )
+    assert client.get(f"/api/v1/relatives/{rel['id']}/prep-card", headers=headers).status_code == 200
+    assert calls["count"] == 2
+
+    # Renaming the relative changes starter text -> MUST invalidate cache!
+    client.patch(f"/api/v1/relatives/{rel['id']}", headers=headers, json={"full_name": "Kamla Devi"})
+    renamed_pc = client.get(f"/api/v1/relatives/{rel['id']}/prep-card", headers=headers).json()
+    assert calls["count"] == 3
+    assert "Dadi Cache" not in str(renamed_pc["conversation_starters"])
+    clear_starter_cache()

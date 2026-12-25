@@ -15,19 +15,33 @@ interface AuthContextValue {
     family_name: string;
     preferred_language: string;
   }) => Promise<void>;
+  requestPasswordReset: (email: string) => Promise<string>;
+  completePasswordReset: (recoveryToken: string, newPassword: string) => Promise<void>;
   logout: () => Promise<void>;
   updateFamilySpace: (space: FamilySpace) => void;
   refreshUser: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+let cachedConfigPromise: Promise<AuthConfig> | null = null;
+
+function fetchAuthConfigOnce(): Promise<AuthConfig> {
+  if (!cachedConfigPromise) {
+    cachedConfigPromise = api.get<AuthConfig>('/api/v1/auth/config', { auth: false }).catch((err) => {
+      cachedConfigPromise = null;
+      throw err;
+    });
+  }
+  return cachedConfigPromise;
+}
 
 async function supabaseAuthRequest(
   supabaseUrl: string,
   anonKey: string,
   path: string,
   body?: unknown,
-  accessToken?: string
+  accessToken?: string,
+  method: 'POST' | 'PUT' = 'POST'
 ): Promise<Response> {
   const headers: Record<string, string> = {
     apikey: anonKey,
@@ -35,7 +49,7 @@ async function supabaseAuthRequest(
   };
   if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
   return fetch(`${supabaseUrl.replace(/\/$/, '')}${path}`, {
-    method: 'POST',
+    method,
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
@@ -72,7 +86,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let active = true;
     (async () => {
       try {
-        const cfg = await api.get<AuthConfig>('/api/v1/auth/config', { auth: false });
+        const cfg = await fetchAuthConfigOnce();
         if (active) setConfig(cfg);
       } catch {
         // Backend may still be booting
@@ -159,6 +173,53 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [config, queryClient]
   );
 
+  const requestPasswordReset = useCallback(
+    async (email: string): Promise<string> => {
+      const cfg = config ?? (await fetchAuthConfigOnce());
+      if (cfg.auth_mode !== 'supabase' || !cfg.supabase_url || !cfg.supabase_anon_key) {
+        throw new Error('Password recovery email is only available when Supabase Auth is enabled.');
+      }
+      const redirectTo = `${window.location.origin}/auth`;
+      const resp = await supabaseAuthRequest(
+        cfg.supabase_url,
+        cfg.supabase_anon_key,
+        `/auth/v1/recover?redirect_to=${encodeURIComponent(redirectTo)}`,
+        { email: email.trim() }
+      );
+      if (!resp.ok) {
+        const errBody = (await resp.json().catch(() => ({}))) as { msg?: string; error_description?: string };
+        throw new Error(errBody.error_description ?? errBody.msg ?? 'Could not send reset email right now.');
+      }
+      return 'If an account exists for that email, we sent a password reset link. Check your inbox (or Mailpit on local dev).';
+    },
+    [config]
+  );
+
+  const completePasswordReset = useCallback(
+    async (recoveryToken: string, newPassword: string): Promise<void> => {
+      const cfg = config ?? (await fetchAuthConfigOnce());
+      if (cfg.auth_mode !== 'supabase' || !cfg.supabase_url || !cfg.supabase_anon_key) {
+        throw new Error('Password recovery is only available when Supabase Auth is enabled.');
+      }
+      const resp = await supabaseAuthRequest(
+        cfg.supabase_url,
+        cfg.supabase_anon_key,
+        '/auth/v1/user',
+        { password: newPassword },
+        recoveryToken,
+        'PUT'
+      );
+      if (!resp.ok) {
+        const errBody = (await resp.json().catch(() => ({}))) as { msg?: string; error_description?: string };
+        throw new Error(
+          errBody.error_description ?? errBody.msg ?? 'This reset link is invalid or expired. Please request a new one.'
+        );
+      }
+      clearPrivateState();
+    },
+    [config, clearPrivateState]
+  );
+
   const logout = useCallback(async () => {
     const token = getStoredToken();
     try {
@@ -178,7 +239,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ isLoading, config, user, login, register, logout, updateFamilySpace, refreshUser }}>
+    <AuthContext.Provider
+      value={{
+        isLoading,
+        config,
+        user,
+        login,
+        register,
+        requestPasswordReset,
+        completePasswordReset,
+        logout,
+        updateFamilySpace,
+        refreshUser,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

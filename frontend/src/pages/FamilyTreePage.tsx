@@ -205,7 +205,7 @@ export function FamilyTreePage() {
         />
       ) : (
         <div className="grid gap-6 lg:grid-cols-3">
-          <div className="lg:col-span-2">
+          <div className="min-w-0 lg:col-span-2">
             <Card className="overflow-hidden">
               <div className="h-[460px] w-full bg-ivory md:h-[540px]">
                 <ReactFlow
@@ -236,7 +236,7 @@ export function FamilyTreePage() {
             </Card>
           </div>
 
-          <div className="space-y-5">
+          <div className="min-w-0 space-y-5">
             {/* Selected Person Card */}
             <Card className="p-5">
               <h2 className="font-display mb-2 text-xl font-semibold text-ink">

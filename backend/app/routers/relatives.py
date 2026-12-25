@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import hashlib
+import json
+import threading
+import time
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
@@ -37,6 +41,43 @@ from app.services.reminders import days_until_date, ensure_utc
 from app.services.timeline import build_relative_timeline
 
 router = APIRouter(prefix="/relatives", tags=["Relatives"])
+
+# Content-addressed in-memory cache for prep-card conversation starters.
+# Keyed by SHA-256 of the exact inputs (relationship + approved memories + upcoming dates + recent notes),
+# guaranteeing instant invalidation whenever any underlying fact changes.
+_STARTER_CACHE_TTL_SECONDS = 1800
+_STARTER_CACHE_MAX_ENTRIES = 256
+_starter_cache_lock = threading.Lock()
+_starter_cache: dict[str, tuple[float, object]] = {}
+
+
+def _starter_cache_get(key: str):  # type: ignore[no-untyped-def]
+    now = time.monotonic()
+    with _starter_cache_lock:
+        entry = _starter_cache.get(key)
+        if entry and now < entry[0]:
+            return entry[1]
+        if entry:
+            _starter_cache.pop(key, None)
+        return None
+
+
+def _starter_cache_set(key: str, value: object) -> None:
+    now = time.monotonic()
+    with _starter_cache_lock:
+        if len(_starter_cache) >= _STARTER_CACHE_MAX_ENTRIES:
+            expired = [k for k, (exp, _) in _starter_cache.items() if now >= exp]
+            for k in expired:
+                _starter_cache.pop(k, None)
+            if len(_starter_cache) >= _STARTER_CACHE_MAX_ENTRIES:
+                oldest_key = next(iter(_starter_cache))
+                _starter_cache.pop(oldest_key, None)
+        _starter_cache[key] = (now + _STARTER_CACHE_TTL_SECONDS, value)
+
+
+def clear_starter_cache() -> None:
+    with _starter_cache_lock:
+        _starter_cache.clear()
 
 
 @router.get("", response_model=list[RelativeOut])
@@ -316,16 +357,41 @@ async def get_prep_card(
     )
     reminders_out = [enrich_reminder(r, rel, kinship_out) for r in rem_rows]
 
-    provider = get_ai_provider(settings)
-    starter_result = await provider.generate_conversation_starters(
-        relative_name=rel.full_name,
-        relationship_label=display_relationship_for(rel, kinship_out),
-        approved_memories=[m.content for m in approved_rows],
-        upcoming_dates=[
-            f"{d.title} (in {d.days_until} days)" for d in dates_out if d.days_until is not None and 0 <= d.days_until <= 60
-        ],
-        recent_note_summaries=[n.content[:140] for n in note_rows[:3]],
+    rel_label = display_relationship_for(rel, kinship_out)
+    approved_texts = [m.content for m in approved_rows]
+    upcoming_date_texts = [
+        f"{d.title} (in {d.days_until} days)" for d in dates_out if d.days_until is not None and 0 <= d.days_until <= 60
+    ]
+    recent_summaries = [n.content[:140] for n in note_rows[:3]]
+    cache_payload = json.dumps(
+        {
+            "owner": user.user_id,
+            "rel": rel.id,
+            "name": rel.full_name,
+            "rel_label": rel_label,
+            "sarvam": settings.sarvam_configured,
+            "memories": approved_texts,
+            "dates": upcoming_date_texts,
+            "notes": recent_summaries,
+        },
+        sort_keys=True,
+        ensure_ascii=False,
     )
+    cache_key = hashlib.sha256(cache_payload.encode("utf-8")).hexdigest()
+    starter_result = _starter_cache_get(cache_key)
+    if starter_result is None:
+        provider = get_ai_provider(settings)
+        starter_result = await provider.generate_conversation_starters(
+            relative_name=rel.full_name,
+            relationship_label=rel_label,
+            approved_memories=approved_texts,
+            upcoming_dates=upcoming_date_texts,
+            recent_note_summaries=recent_summaries,
+        )
+        # Cache only real AI or deterministic-from-facts outputs (never transient outage fallbacks
+        # when Sarvam IS configured, so recovery happens cleanly on retry).
+        if not (settings.sarvam_configured and not starter_result.is_ai_generated and (approved_texts or upcoming_date_texts or recent_summaries)):
+            _starter_cache_set(cache_key, starter_result)
 
     return PrepCardOut(
         relative=rel_out,

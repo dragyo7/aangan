@@ -251,6 +251,17 @@ def derive_kinship(
         confidence = "ambiguous"
         explanation += " Conflicting relationship edges exist along this path; please review connections in the tree."
 
+    # Same-sex marriage: traditional Hindi spouse-sibling terms (Sala/Sali vs Devar/Nanad)
+    # depend on opposite-gender roles, so avoid overclaiming 'exact' or applying mismatched terms.
+    if steps == ["S", "B"]:
+        src_g = people[from_id].gender
+        spouse_g = people[nodes[1]].gender
+        if src_g in ("male", "female") and src_g == spouse_g:
+            indian_label = None
+            if confidence == "exact":
+                confidence = "partial"
+            explanation += " Traditional Indian spouse-sibling terms vary for same-sex couples; use a custom override if preferred."
+
     if term.confidence == "ambiguous" and not has_conflict:
         explanation += " Add gender or clearer parent links for a more exact label."
 
@@ -300,18 +311,6 @@ def compute_generations(
     people = {p.id: p for p in people_list}
     if not people:
         return {}
-    # Track edge-type conflicts between any pair of relatives (e.g. parent + spouse).
-    pair_types: dict[frozenset[str], set[str]] = {}
-    parents_of: dict[str, set[str]] = {pid: set() for pid in people}
-    children_of: dict[str, set[str]] = {pid: set() for pid in people}
-    for e in edges:
-        if e.from_id not in people or e.to_id not in people or e.from_id == e.to_id:
-            continue
-        key = frozenset((e.from_id, e.to_id))
-        pair_types.setdefault(key, set()).add(e.relation_type)
-        if e.relation_type == "parent":
-            parents_of[e.to_id].add(e.from_id)
-            children_of[e.from_id].add(e.to_id)
 
     adj = _build_adjacency(people, edges)
     gen: dict[str, int] = {}

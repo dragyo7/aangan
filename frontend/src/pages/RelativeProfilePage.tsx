@@ -431,7 +431,7 @@ export function RelativeProfilePage() {
       {/* Main 2-column grid */}
       <div className="grid gap-6 lg:grid-cols-3">
         {/* Left 2 Columns: Preparation Card + Post-call Note + Proposals + Timeline */}
-        <div className="space-y-6 lg:col-span-2">
+        <div className="min-w-0 space-y-6 lg:col-span-2">
           {/* Conversation Preparation Card */}
           <Card className="p-6">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -710,7 +710,7 @@ export function RelativeProfilePage() {
         </div>
 
         {/* Right Sidebar: Reminders, Important Dates, Elder Links */}
-        <div className="space-y-6">
+        <div className="min-w-0 space-y-6">
           {/* Active Reminders */}
           {!relative.is_self && (
             <Card className="p-5">

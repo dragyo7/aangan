@@ -142,12 +142,24 @@ export function ElderViewPage() {
 
   if (loadError || !data) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#faf7f1] p-6">
-        <div role="alert" className="max-w-lg rounded-3xl border-2 border-[#cfc6b6] bg-white p-8 text-center">
-          <h1 className="font-display text-3xl font-semibold text-[#1f2420]">Link unavailable</h1>
-          <p className="mt-4 text-xl leading-relaxed text-[#434c44]">{loadError}</p>
+      <main className="flex min-h-screen items-center justify-center bg-[#faf7f1] px-5 py-10 text-[#1f2420]">
+        <div role="alert" className="w-full max-w-lg rounded-3xl border-2 border-[#cfc6b6] bg-white p-8 text-center shadow-sm">
+          <img src="/favicon.svg" alt="Aangan" className="mx-auto mb-4 h-12 w-12 rounded-2xl" />
+          <h1 className="font-display text-3xl font-semibold text-[#1f2420] sm:text-4xl">
+            This family link has ended
+          </h1>
+          <p className="mt-4 text-xl leading-relaxed text-[#434c44]">
+            Don’t worry—nothing is wrong with your phone. Family links expire automatically to keep
+            messages private.
+          </p>
+          <p className="mt-4 rounded-2xl bg-[#f3ede2] p-4 text-lg font-medium text-[#1f2420]">
+            Please call your family member or ask them on WhatsApp to send a fresh link.
+          </p>
+          <p className="mt-4 text-base text-[#535c54]">
+            यह पारिवारिक लिंक समाप्त हो गया है। कृपया अपने परिवार से नया लिंक भेजने के लिए कहें।
+          </p>
         </div>
-      </div>
+      </main>
     );
   }
 

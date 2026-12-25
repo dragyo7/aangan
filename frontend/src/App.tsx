@@ -43,7 +43,11 @@ function RequireAuth({ children }: { children: ReactNode }) {
       </div>
     );
   }
-  if (!user) return <Navigate to="/auth" replace />;
+  if (!user) {
+    // Preserve auth callback hashes (e.g. Supabase #type=signup, #type=recovery, #error_code=)
+    // when redirecting unauthenticated users from `/` to `/auth`.
+    return <Navigate to={`/auth${window.location.hash}`} replace />;
+  }
   return <>{children}</>;
 }
 

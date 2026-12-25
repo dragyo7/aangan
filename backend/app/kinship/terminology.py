@@ -130,24 +130,22 @@ def resolve_term(steps: tuple[str, ...], path_genders: tuple[str, ...]) -> TermL
         )
 
     if steps == ("D", "D", "D"):
-        return _pick_gendered(
-            target_g,
-            ("Great-Grandson", "Parpota / Parnaati"),
-            ("Great-Granddaughter", "Parpoti / Parnaatin"),
-            ("Great-Grandchild", None),
-            "direct",
-        )
+        # Lineage (paternal vs maternal) isn't disambiguated here, so label is partial when emitting dual Hindi terms.
+        if target_g == "male":
+            return TermLabel("Great-Grandson", "Parpota / Parnaati", "direct", "partial")
+        if target_g == "female":
+            return TermLabel("Great-Granddaughter", "Parpoti / Parnaatin", "direct", "partial")
+        return TermLabel("Great-Grandchild", None, "direct", "partial")
 
     # ── Aunts & Uncles (U, B) and their spouses (U, B, S) ───────────────────
     if steps == ("U", "B"):
         if first_g == "male":
-            return _pick_gendered(
-                target_g,
-                ("Paternal Uncle", "Chacha / Tau ji"),
-                ("Paternal Aunt", "Bua ji"),
-                ("Paternal Aunt / Uncle", "Chacha / Bua ji"),
-                "paternal",
-            )
+            if target_g == "male":
+                # Dual label ('Chacha / Tau ji') because birth order relative to father is not stored.
+                return TermLabel("Paternal Uncle", "Chacha / Tau ji", "paternal", "partial")
+            if target_g == "female":
+                return TermLabel("Paternal Aunt", "Bua ji", "paternal", "exact")
+            return TermLabel("Paternal Aunt / Uncle", "Chacha / Bua ji", "paternal", "partial")
         if first_g == "female":
             return _pick_gendered(
                 target_g,
@@ -166,17 +164,29 @@ def resolve_term(steps: tuple[str, ...], path_genders: tuple[str, ...]) -> TermL
     if steps == ("U", "B", "S"):
         mid_g = path_genders[1]
         if first_g == "male":
-            if mid_g == "male":
-                return TermLabel("Paternal Aunt (by marriage)", "Chachi / Tai ji", "paternal", "exact")
-            if mid_g == "female":
-                return TermLabel("Paternal Uncle (by marriage)", "Phupha ji", "paternal", "exact")
-            return TermLabel("Paternal Aunt / Uncle (by marriage)", None, "paternal", "ambiguous")
+            if target_g == "female":
+                indian = "Chachi / Tai ji" if mid_g == "male" else None
+                # Dual label ('Chachi / Tai ji') because birth order relative to father is not stored.
+                return TermLabel("Paternal Aunt (by marriage)", indian, "paternal", "partial")
+            if target_g == "male":
+                indian = "Phupha ji" if mid_g == "female" else None
+                conf = "exact" if mid_g == "female" else "partial"
+                return TermLabel("Paternal Uncle (by marriage)", indian, "paternal", conf)
+            return TermLabel("Paternal Aunt / Uncle (by marriage)", None, "paternal", "partial")
         if first_g == "female":
-            if mid_g == "male":
-                return TermLabel("Maternal Aunt (by marriage)", "Mami ji", "maternal", "exact")
-            if mid_g == "female":
-                return TermLabel("Maternal Uncle (by marriage)", "Mausa ji", "maternal", "exact")
-            return TermLabel("Maternal Aunt / Uncle (by marriage)", None, "maternal", "ambiguous")
+            if target_g == "female":
+                indian = "Mami ji" if mid_g == "male" else None
+                conf = "exact" if mid_g == "male" else "partial"
+                return TermLabel("Maternal Aunt (by marriage)", indian, "maternal", conf)
+            if target_g == "male":
+                indian = "Mausa ji" if mid_g == "female" else None
+                conf = "exact" if mid_g == "female" else "partial"
+                return TermLabel("Maternal Uncle (by marriage)", indian, "maternal", conf)
+            return TermLabel("Maternal Aunt / Uncle (by marriage)", None, "maternal", "partial")
+        if target_g == "female":
+            return TermLabel("Aunt (by marriage)", None, "unknown", "ambiguous")
+        if target_g == "male":
+            return TermLabel("Uncle (by marriage)", None, "unknown", "ambiguous")
         return TermLabel("Aunt / Uncle (by marriage)", None, "unknown", "ambiguous")
 
     # ── First Cousins (U, B, D) ──────────────────────────────────────────────
@@ -236,13 +246,13 @@ def resolve_term(steps: tuple[str, ...], path_genders: tuple[str, ...]) -> TermL
     # ── Great-Aunt / Great-Uncle (U, U, B) ───────────────────────────────────
     if steps == ("U", "U", "B"):
         side = "paternal" if first_g == "male" else ("maternal" if first_g == "female" else "unknown")
-        return _pick_gendered(
-            target_g,
-            ("Great-Uncle", "Dada / Nana Chacha" if side == "paternal" else "Nana Mama" if side == "maternal" else None),
-            ("Great-Aunt", "Dadi / Nani Bua" if side == "paternal" else "Nani Mausi" if side == "maternal" else None),
-            ("Great-Aunt / Uncle", None),
-            side,
-        )
+        if target_g == "male":
+            indian = "Dada ji (Great-Uncle)" if side == "paternal" else ("Nana ji (Great-Uncle)" if side == "maternal" else None)
+            return TermLabel("Great-Uncle", indian, side, "partial" if side != "unknown" else "ambiguous")
+        if target_g == "female":
+            indian = "Dadi ji (Great-Aunt)" if side == "paternal" else ("Nani ji (Great-Aunt)" if side == "maternal" else None)
+            return TermLabel("Great-Aunt", indian, side, "partial" if side != "unknown" else "ambiguous")
+        return TermLabel("Great-Aunt / Uncle", None, side, "ambiguous")
 
     # ── In-Laws ──────────────────────────────────────────────────────────────
     if steps == ("S", "U"):
@@ -254,17 +264,24 @@ def resolve_term(steps: tuple[str, ...], path_genders: tuple[str, ...]) -> TermL
             target_g, ("Son-in-law", "Damad"), ("Daughter-in-law", "Bahu"), ("Child-in-law", "Damad / Bahu"), "in_law"
         )
     if steps == ("B", "S"):
-        if first_g == "male":
-            return TermLabel("Sister-in-law", "Bhabhi", "in_law", "exact")
-        if first_g == "female":
-            return TermLabel("Brother-in-law", "Jija ji", "in_law", "exact")
-        return TermLabel("Sibling-in-law", "Bhabhi / Jija ji", "in_law", "ambiguous")
+        if target_g == "female":
+            indian = "Bhabhi" if first_g == "male" else None
+            conf = "exact" if first_g == "male" else "partial"
+            return TermLabel("Sister-in-law", indian, "in_law", conf)
+        if target_g == "male":
+            indian = "Jija ji" if first_g == "female" else None
+            conf = "exact" if first_g == "female" else "partial"
+            return TermLabel("Brother-in-law", indian, "in_law", conf)
+        return TermLabel("Sibling-in-law", None, "in_law", "partial")
     if steps == ("S", "B"):
         spouse_g = path_genders[0]
         if spouse_g == "male":
-            return _pick_gendered(
-                target_g, ("Brother-in-law", "Devar / Jeth ji"), ("Sister-in-law", "Nanad"), ("Sibling-in-law", None), "in_law"
-            )
+            if target_g == "male":
+                # Dual label ('Devar / Jeth ji') because birth order relative to husband is not stored.
+                return TermLabel("Brother-in-law", "Devar / Jeth ji", "in_law", "partial")
+            if target_g == "female":
+                return TermLabel("Sister-in-law", "Nanad", "in_law", "exact")
+            return TermLabel("Sibling-in-law", None, "in_law", "partial")
         if spouse_g == "female":
             return _pick_gendered(
                 target_g, ("Brother-in-law", "Sala"), ("Sister-in-law", "Sali"), ("Sibling-in-law", None), "in_law"
