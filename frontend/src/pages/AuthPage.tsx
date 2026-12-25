@@ -417,7 +417,9 @@ export function AuthPage() {
       </main>
 
       <footer className="border-t border-line/70 px-4 py-4 text-center text-xs text-ink-muted">
-        Private by default · You approve every memory · Complete data deletion inside Settings
+        Private by default · You approve every memory ·{' '}
+        <a href="/privacy" className="underline hover:text-ink">Privacy Policy</a> ·{' '}
+        <a href="/terms" className="underline hover:text-ink">Terms</a>
       </footer>
     </div>
   );

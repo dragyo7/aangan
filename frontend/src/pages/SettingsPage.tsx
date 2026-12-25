@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, Link2, Link2Off, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
+import { AlertTriangle, Download, Link2, Link2Off, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import type { ElderLink, VoiceStatus } from '../types/api';
@@ -18,6 +18,32 @@ export function SettingsPage() {
   const [confirmText, setConfirmText] = useState('');
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [revokeError, setRevokeError] = useState<string | null>(null);
+  const [exportBusy, setExportBusy] = useState(false);
+  const [exportMessage, setExportMessage] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
+
+  const handleExport = async () => {
+    setExportBusy(true);
+    setExportError(null);
+    setExportMessage(null);
+    try {
+      const payload = await api.get<Record<string, unknown>>('/api/v1/auth/export');
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `aangan-export-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setExportMessage('Your family data export has been downloaded.');
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Could not export your data.');
+    } finally {
+      setExportBusy(false);
+    }
+  };
 
   const { data: voiceStatus, isError: voiceError, refetch: refetchVoice } = useQuery({
     queryKey: ['voice-status'],
@@ -201,6 +227,37 @@ export function SettingsPage() {
       </Card>
 
       <PrivacyCard />
+
+      {/* Data Export */}
+      <Card className="p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="max-w-xl">
+            <h2 className="flex items-center gap-2 font-display text-2xl font-semibold text-ink">
+              <Download className="h-5 w-5 text-tulsi" />
+              Export My Data
+            </h2>
+            <p className="mt-1 text-xs leading-relaxed text-ink-muted">
+              Download a JSON copy of your family profiles, relationships, notes, memories,
+              reminders, dates, and elder-link metadata anytime. Token hashes and secrets are never
+              included.
+            </p>
+          </div>
+          <Button variant="outline" loading={exportBusy} onClick={() => void handleExport()}>
+            <Download className="h-4 w-4" />
+            Download JSON
+          </Button>
+        </div>
+        {exportMessage && (
+          <p role="status" className="mt-3 rounded-xl bg-tulsi-soft px-3.5 py-2 text-xs text-tulsi">
+            {exportMessage}
+          </p>
+        )}
+        {exportError && (
+          <p role="alert" className="mt-3 rounded-xl bg-clay-red-soft px-3.5 py-2 text-xs text-clay-red">
+            {exportError}
+          </p>
+        )}
+      </Card>
 
       {/* Danger Zone: Complete Data Deletion */}
       <Card className="border-clay-red/30 p-5 sm:p-6">

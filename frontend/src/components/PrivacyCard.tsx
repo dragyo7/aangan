@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { EyeOff, HeartHandshake, Link2Off, Lock, Mic, Trash2 } from 'lucide-react';
 import { Card } from './ui';
 
@@ -56,6 +57,17 @@ export function PrivacyCard() {
           </div>
         ))}
       </div>
+      <p className="mt-4 text-xs text-ink-muted">
+        Read our plain-language{' '}
+        <Link to="/privacy" className="font-medium text-tulsi hover:underline">
+          Privacy Policy
+        </Link>{' '}
+        and{' '}
+        <Link to="/terms" className="font-medium text-tulsi hover:underline">
+          Terms of Service
+        </Link>{' '}
+        (pilot drafts).
+      </p>
     </Card>
   );
 }
