@@ -1,0 +1,62 @@
+from __future__ import annotations
+
+from collections.abc import Generator
+from pathlib import Path
+from sqlalchemy import create_engine, event
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+
+from app.config import get_settings
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+def _build_engine(database_url: str) -> Engine:
+    connect_args: dict[str, object] = {}
+    if database_url.startswith("sqlite"):
+        if ":///" in database_url and ":memory:" not in database_url:
+            raw_path = database_url.split(":///", 1)[1]
+            db_path = Path(raw_path)
+            if db_path.parent and str(db_path.parent) not in ("", "."):
+                db_path.parent.mkdir(parents=True, exist_ok=True)
+        connect_args["check_same_thread"] = False
+
+    engine = create_engine(
+        database_url,
+        connect_args=connect_args,
+        pool_pre_ping=True,
+        future=True,
+    )
+
+    if database_url.startswith("sqlite"):
+
+        @event.listens_for(engine, "connect")
+        def _set_sqlite_pragma(dbapi_conn, _connection_record):  # type: ignore[no-untyped-def]
+            cursor = dbapi_conn.cursor()
+            cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.execute("PRAGMA journal_mode=WAL")
+            cursor.close()
+
+    return engine
+
+
+settings = get_settings()
+engine = _build_engine(settings.database_url)
+SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
+
+
+def init_db() -> None:
+    # Ensure all ORM models are registered before create_all.
+    import app.models  # noqa: F401
+
+    Base.metadata.create_all(bind=engine)
+
+
+def get_db() -> Generator[Session, None, None]:
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()

@@ -1,0 +1,229 @@
+from __future__ import annotations
+
+import secrets
+from datetime import timedelta
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.orm import Session
+
+from app.ai import get_ai_provider
+from app.auth import AuthenticatedUser, ensure_family_space, get_current_user, hash_elder_token
+from app.config import Settings, get_settings
+from app.database import get_db
+from app.models import ElderLink, ElderResponse, Relative, TimelineEvent
+from app.routers.helpers import get_owned_relative, utcnow
+from app.schemas import (
+    ElderLinkCreatedOut,
+    ElderLinkCreateIn,
+    ElderLinkOut,
+    ElderResponseOut,
+    PublicElderReplyIn,
+    PublicElderTtsIn,
+    PublicElderViewOut,
+    SynthesizeOut,
+)
+from app.services.reminders import ensure_utc
+
+router = APIRouter(prefix="/elder-links", tags=["Elder Links"])
+
+
+def _to_link_out(link: ElderLink, rel_name: str | None = None) -> ElderLinkOut:
+    now = utcnow()
+    expires = ensure_utc(link.expires_at)
+    is_active = link.revoked_at is None and expires > now
+    return ElderLinkOut(
+        id=link.id,
+        relative_id=link.relative_id,
+        relative_name=rel_name,
+        display_message=link.display_message,
+        language_code=link.language_code,
+        sender_display_name=link.sender_display_name,
+        expires_at=expires,
+        revoked_at=ensure_utc(link.revoked_at) if link.revoked_at else None,
+        last_accessed_at=ensure_utc(link.last_accessed_at) if link.last_accessed_at else None,
+        created_at=ensure_utc(link.created_at),
+        is_active=is_active,
+        responses=[
+            ElderResponseOut(
+                id=r.id,
+                response_type=r.response_type,  # type: ignore[arg-type]
+                message=r.message,
+                created_at=ensure_utc(r.created_at),
+            )
+            for r in sorted(link.responses, key=lambda x: ensure_utc(x.created_at), reverse=True)
+        ],
+    )
+
+
+def _get_active_public_link(db: Session, token: str) -> tuple[ElderLink, Relative]:
+    token_hash = hash_elder_token(token.strip())
+    link = db.query(ElderLink).filter(ElderLink.token_hash == token_hash).first()
+    if link is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="This link is invalid or has been removed.")
+    if link.revoked_at is not None:
+        raise HTTPException(status_code=status.HTTP_410_GONE, detail="This link has been revoked by the family member.")
+    if ensure_utc(link.expires_at) <= utcnow():
+        raise HTTPException(status_code=status.HTTP_410_GONE, detail="This link has expired. Please ask your family member for a new one.")
+    rel = db.query(Relative).filter(Relative.id == link.relative_id).first()
+    if rel is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="This link is no longer available.")
+    return link, rel
+
+
+@router.get("", response_model=list[ElderLinkOut])
+def list_elder_links(
+    user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+    relative_id: str | None = Query(default=None),
+) -> list[ElderLinkOut]:
+    q = db.query(ElderLink).filter(ElderLink.owner_id == user.user_id)
+    if relative_id:
+        get_owned_relative(db, user.user_id, relative_id)
+        q = q.filter(ElderLink.relative_id == relative_id)
+    links = q.order_by(ElderLink.created_at.desc()).all()
+    rels = {r.id: r.full_name for r in db.query(Relative).filter(Relative.owner_id == user.user_id).all()}
+    return [_to_link_out(lnk, rels.get(lnk.relative_id)) for lnk in links]
+
+
+@router.post("", response_model=ElderLinkCreatedOut, status_code=status.HTTP_201_CREATED)
+def create_elder_link(
+    body: ElderLinkCreateIn,
+    user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> ElderLinkCreatedOut:
+    rel = get_owned_relative(db, user.user_id, body.relative_id)
+    space = ensure_family_space(db, user.user_id, display_name="Your family")
+
+    raw_token = secrets.token_urlsafe(32)
+    expires_at = utcnow() + timedelta(hours=body.expires_in_hours)
+
+    link = ElderLink(
+        owner_id=user.user_id,
+        relative_id=rel.id,
+        token_hash=hash_elder_token(raw_token),
+        display_message=body.display_message.strip(),
+        language_code=body.language_code,
+        sender_display_name=space.display_name,
+        expires_at=expires_at,
+    )
+    db.add(link)
+    db.commit()
+    db.refresh(link)
+
+    share_url = f"{settings.public_app_url.rstrip('/')}/elder/{raw_token}"
+    return ElderLinkCreatedOut(
+        link=_to_link_out(link, rel.full_name),
+        share_token=raw_token,
+        share_url=share_url,
+    )
+
+
+@router.post("/{link_id}/revoke", response_model=ElderLinkOut)
+def revoke_elder_link(
+    link_id: str,
+    user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> ElderLinkOut:
+    link = (
+        db.query(ElderLink)
+        .filter(ElderLink.id == link_id, ElderLink.owner_id == user.user_id)
+        .first()
+    )
+    if link is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Elder link not found.")
+    link.revoked_at = utcnow()
+    db.commit()
+    db.refresh(link)
+    rel = db.query(Relative).filter(Relative.id == link.relative_id).first()
+    return _to_link_out(link, rel.full_name if rel else None)
+
+
+# ── Public Scoped Elder Endpoints (NO private notes or family graph exposed) ─
+@router.get("/public/{token}", response_model=PublicElderViewOut)
+def public_view_elder_link(
+    token: str,
+    db: Annotated[Session, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> PublicElderViewOut:
+    link, rel = _get_active_public_link(db, token)
+    link.last_accessed_at = utcnow()
+    db.commit()
+
+    # Deliberately expose ONLY the greeting, first name, and sender display name.
+    first_name = (rel.nickname or rel.full_name.split()[0]).strip()
+    return PublicElderViewOut(
+        relative_first_name=first_name,
+        sender_display_name=link.sender_display_name,
+        display_message=link.display_message,
+        language_code=link.language_code,
+        expires_at=ensure_utc(link.expires_at),
+        sarvam_tts_available=settings.sarvam_configured,
+    )
+
+
+@router.post("/public/{token}/reply", response_model=ElderResponseOut, status_code=status.HTTP_201_CREATED)
+def public_submit_elder_reply(
+    token: str,
+    body: PublicElderReplyIn,
+    db: Annotated[Session, Depends(get_db)],
+) -> ElderResponseOut:
+    link, rel = _get_active_public_link(db, token)
+    if body.response_type == "message" and not (body.message and body.message.strip()):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Please enter a short message or tap a quick button.")
+
+    resp_labels = {
+        "doing_well": "I am doing well!",
+        "call_me": "Please call me when free.",
+        "thinking_of_you": "Thinking of you too!",
+        "message": body.message.strip() if body.message else "",
+    }
+    resp = ElderResponse(
+        owner_id=link.owner_id,
+        elder_link_id=link.id,
+        relative_id=rel.id,
+        response_type=body.response_type,
+        message=body.message.strip() if body.message else resp_labels.get(body.response_type),
+    )
+    db.add(resp)
+    db.add(
+        TimelineEvent(
+            owner_id=link.owner_id,
+            relative_id=rel.id,
+            event_type="elder_replied",
+            summary=f"{rel.full_name} replied: \"{resp.message or body.response_type}\"",
+            reference_id=link.id,
+        )
+    )
+    db.commit()
+    db.refresh(resp)
+    return ElderResponseOut(
+        id=resp.id,
+        response_type=resp.response_type,  # type: ignore[arg-type]
+        message=resp.message,
+        created_at=ensure_utc(resp.created_at),
+    )
+
+
+@router.post("/public/{token}/tts", response_model=SynthesizeOut)
+async def public_elder_tts(
+    token: str,
+    body: PublicElderTtsIn,
+    db: Annotated[Session, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> SynthesizeOut:
+    link, _rel = _get_active_public_link(db, token)
+    provider = get_ai_provider(settings)
+    # Synthesize ONLY the message explicitly written for this elder link.
+    result = await provider.synthesize_speech(
+        text=link.display_message,
+        language_code=body.language_code or link.language_code,
+    )
+    return SynthesizeOut(
+        available=result.available,
+        audio_base64=result.audio_base64,
+        mime_type=result.mime_type,
+        provider=result.provider,
+        notice=result.notice,
+    )

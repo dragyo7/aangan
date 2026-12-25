@@ -1,0 +1,978 @@
+import { useState, type FormEvent } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import {
+  ArrowLeft,
+  Bell,
+  CalendarHeart,
+  CheckCircle2,
+  Copy,
+  Edit3,
+  ExternalLink,
+  History,
+  Link2,
+  Link2Off,
+  MapPin,
+  MessageCircle,
+  Phone,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
+import { api } from '../lib/api';
+import type {
+  ElderLink,
+  ElderLinkCreated,
+  Gender,
+  PrepCard,
+  ReminderCadence,
+  TimelineItem,
+} from '../types/api';
+import {
+  cleanCategory,
+  formatDateTime,
+  formatDueDate,
+  formatRelativeDate,
+  formatShortDate,
+  LANGUAGE_OPTIONS,
+  languageLabel,
+  relationshipDisplay,
+} from '../lib/utils';
+import {
+  Avatar,
+  Badge,
+  Button,
+  Card,
+  Dialog,
+  Input,
+  Label,
+  Select,
+  Textarea,
+} from '../components/ui';
+import { MemoryProposalList } from '../components/MemoryProposalList';
+import { RelativeFormDialog } from '../components/RelativeFormDialog';
+import { VoiceRecorder } from '../components/VoiceRecorder';
+
+export function RelativeProfilePage() {
+  const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+
+  // Note composer state
+  const [noteContent, setNoteContent] = useState('');
+  const [noteSource, setNoteSource] = useState<'typed' | 'voice'>('typed');
+  const [originalTranscript, setOriginalTranscript] = useState<string | null>(null);
+  const [voiceDuration, setVoiceDuration] = useState<number | null>(null);
+  const [transcriptionProvider, setTranscriptionProvider] = useState<string | null>(null);
+  const [consentGiven, setConsentGiven] = useState(false);
+  const [noteNotice, setNoteNotice] = useState<string | null>(null);
+  const [noteError, setNoteError] = useState<string | null>(null);
+
+  // Dialogs
+  const [editOpen, setEditOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [dateOpen, setDateOpen] = useState(false);
+  const [remOpen, setRemOpen] = useState(false);
+  const [elderOpen, setElderOpen] = useState(false);
+
+  // Sub-forms
+  const [dateTitle, setDateTitle] = useState('');
+  const [dateValue, setDateValue] = useState('');
+  const [remTitle, setRemTitle] = useState('');
+  const [remCtx, setRemCtx] = useState('');
+  const [remCadence, setRemCadence] = useState<ReminderCadence>('weekly');
+  const [remDue, setRemDue] = useState(() => new Date().toISOString().slice(0, 16));
+  const [elderMessage, setElderMessage] = useState('');
+  const [elderLang, setElderLang] = useState('hi-IN');
+  const [elderHours, setElderHours] = useState(72);
+  const [freshShare, setFreshShare] = useState<ElderLinkCreated | null>(null);
+  const [copiedUrl, setCopiedUrl] = useState(false);
+
+  const [expandedSourceId, setExpandedSourceId] = useState<string | null>(null);
+
+  const { data: prep, isLoading, error } = useQuery({
+    queryKey: ['prep-card', id],
+    queryFn: () => api.get<PrepCard>(`/api/v1/relatives/${id}/prep-card`),
+    enabled: Boolean(id),
+  });
+
+  const { data: timeline = [] } = useQuery({
+    queryKey: ['timeline', id],
+    queryFn: () => api.get<TimelineItem[]>(`/api/v1/relatives/${id}/timeline`),
+    enabled: Boolean(id),
+  });
+
+  const { data: elderLinks = [] } = useQuery({
+    queryKey: ['elder-links', id],
+    queryFn: () => api.get<ElderLink[]>(`/api/v1/elder-links?relative_id=${id}`),
+    enabled: Boolean(id),
+  });
+
+  const invalidateAll = () => {
+    void qc.invalidateQueries({ queryKey: ['prep-card', id] });
+    void qc.invalidateQueries({ queryKey: ['timeline', id] });
+    void qc.invalidateQueries({ queryKey: ['relatives'] });
+    void qc.invalidateQueries({ queryKey: ['dashboard'] });
+    void qc.invalidateQueries({ queryKey: ['reminders'] });
+    void qc.invalidateQueries({ queryKey: ['elder-links', id] });
+    void qc.invalidateQueries({ queryKey: ['elder-links'] });
+    void qc.invalidateQueries({ queryKey: ['tree'] });
+  };
+
+  const saveNoteMut = useMutation({
+    mutationFn: () =>
+      api.post<{ note: { id: string }; proposal_result: { notice: string | null; proposals: unknown[] } | null }>(
+        '/api/v1/notes',
+        {
+          relative_id: id,
+          content: noteContent.trim(),
+          original_transcript: originalTranscript,
+          source: noteSource,
+          language_code: prep?.relative.preferred_language ?? 'en-IN',
+          voice_duration_seconds: voiceDuration,
+          recording_consent_given: consentGiven,
+          transcription_provider: transcriptionProvider,
+          auto_propose_memories: true,
+        }
+      ),
+    onSuccess: (res) => {
+      setNoteContent('');
+      setNoteSource('typed');
+      setOriginalTranscript(null);
+      setVoiceDuration(null);
+      setTranscriptionProvider(null);
+      setNoteError(null);
+      setNoteNotice(
+        res.proposal_result?.notice ??
+          (res.proposal_result?.proposals.length
+            ? `Note saved! Proposed ${res.proposal_result.proposals.length} memory candidate(s) below for your review.`
+            : 'Note saved to timeline.')
+      );
+      invalidateAll();
+    },
+    onError: (err) => {
+      setNoteError(err instanceof Error ? err.message : 'Could not save note.');
+    },
+  });
+
+  const updateMemoryMut = useMutation({
+    mutationFn: (args: { memoryId: string; status: 'approved' | 'rejected'; content?: string }) =>
+      api.patch(`/api/v1/memories/${args.memoryId}`, {
+        status: args.status,
+        content: args.content,
+      }),
+    onSuccess: invalidateAll,
+  });
+
+  const editRelativeMut = useMutation({
+    mutationFn: (payload: {
+      full_name: string;
+      nickname?: string;
+      gender: Gender;
+      relationship_label?: string;
+      relationship_override?: string;
+      birth_date?: string | null;
+      preferred_language: string;
+      phone?: string;
+      email?: string;
+      city?: string;
+      notes?: string;
+    }) => api.patch(`/api/v1/relatives/${id}`, payload),
+    onSuccess: invalidateAll,
+  });
+
+  const deleteRelativeMut = useMutation({
+    mutationFn: () => api.del(`/api/v1/relatives/${id}`),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['relatives'] });
+      void qc.invalidateQueries({ queryKey: ['dashboard'] });
+      void qc.invalidateQueries({ queryKey: ['tree'] });
+      navigate('/relatives');
+    },
+  });
+
+  const contactedMut = useMutation({
+    mutationFn: () => api.post(`/api/v1/relatives/${id}/contacted`),
+    onSuccess: invalidateAll,
+  });
+
+  const addDateMut = useMutation({
+    mutationFn: () =>
+      api.post(`/api/v1/relatives/${id}/dates`, {
+        title: dateTitle.trim(),
+        date_value: dateValue,
+        is_recurring_yearly: true,
+      }),
+    onSuccess: () => {
+      setDateOpen(false);
+      setDateTitle('');
+      setDateValue('');
+      invalidateAll();
+    },
+  });
+
+  const addReminderMut = useMutation({
+    mutationFn: () =>
+      api.post('/api/v1/reminders', {
+        relative_id: id,
+        title: remTitle.trim(),
+        context_note: remCtx.trim() || undefined,
+        cadence: remCadence,
+        next_due_at: new Date(remDue).toISOString(),
+      }),
+    onSuccess: () => {
+      setRemOpen(false);
+      setRemTitle('');
+      setRemCtx('');
+      invalidateAll();
+    },
+  });
+
+  const createElderMut = useMutation({
+    mutationFn: () =>
+      api.post<ElderLinkCreated>('/api/v1/elder-links', {
+        relative_id: id,
+        display_message: elderMessage.trim(),
+        language_code: elderLang,
+        expires_in_hours: elderHours,
+      }),
+    onSuccess: (created) => {
+      setFreshShare(created);
+      setElderMessage('');
+      invalidateAll();
+    },
+  });
+
+  const revokeElderMut = useMutation({
+    mutationFn: (linkId: string) => api.post(`/api/v1/elder-links/${linkId}/revoke`),
+    onSuccess: () => {
+      setFreshShare(null);
+      invalidateAll();
+    },
+  });
+
+  const handleNoteSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!noteContent.trim()) return;
+    saveNoteMut.mutate();
+  };
+
+  const copyShareUrl = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedUrl(true);
+      window.setTimeout(() => setCopiedUrl(false), 2000);
+    } catch {
+      // Fallback: input text remains selectable
+    }
+  };
+
+  if (isLoading) {
+    return (
+      <div className="space-y-4">
+        <div className="h-28 animate-pulse rounded-2xl bg-courtyard" />
+        <div className="h-64 animate-pulse rounded-2xl bg-courtyard" />
+      </div>
+    );
+  }
+
+  if (error || !prep) {
+    return (
+      <Card className="p-8 text-center">
+        <p className="text-sm text-clay-red">Could not find this relative in your Aangan.</p>
+        <Link to="/relatives" className="mt-4 inline-block">
+          <Button variant="outline">Back to family</Button>
+        </Link>
+      </Card>
+    );
+  }
+
+  const { relative, kinship } = prep;
+
+  return (
+    <div className="space-y-6">
+      {/* Top breadcrumb + actions */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Link
+          to="/relatives"
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-ink-muted hover:text-ink"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Back to family
+        </Link>
+
+        <div className="flex flex-wrap gap-2">
+          {!relative.is_self && (
+            <>
+              <Button variant="outline" size="sm" onClick={() => contactedMut.mutate()}>
+                <CheckCircle2 className="h-4 w-4 text-tulsi" />
+                Mark contacted
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setElderLang(relative.preferred_language);
+                  setElderMessage(
+                    `Namaste ${relative.nickname ?? relative.full_name.split(' ')[0]}! Thinking of you today—hope you are keeping well.`
+                  );
+                  setFreshShare(null);
+                  setElderOpen(true);
+                }}
+              >
+                <Link2 className="h-4 w-4 text-terracotta" />
+                Elder link
+              </Button>
+            </>
+          )}
+          <Button variant="outline" size="sm" onClick={() => setEditOpen(true)}>
+            <Edit3 className="h-4 w-4" />
+            Edit
+          </Button>
+          {!relative.is_self && (
+            <Button variant="ghost" size="sm" onClick={() => setDeleteOpen(true)} aria-label="Delete relative">
+              <Trash2 className="h-4 w-4 text-clay-red" />
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {/* Profile Header */}
+      <Card className="p-6">
+        <div className="flex flex-wrap items-start gap-5">
+          <Avatar name={relative.full_name} size="lg" highlight={relative.is_self} />
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="font-display text-3xl font-semibold text-ink sm:text-4xl">
+                {relative.full_name}
+              </h1>
+              {relative.nickname && (
+                <span className="text-base text-ink-muted">({relative.nickname})</span>
+              )}
+              {relative.is_self && <Badge tone="tulsi">You</Badge>}
+            </div>
+
+            <div className="mt-1.5 flex flex-wrap items-center gap-2">
+              <span className="text-base font-medium text-tulsi">
+                {relationshipDisplay(relative)}
+              </span>
+              {kinship && (
+                <Badge tone={kinship.confidence === 'exact' || kinship.confidence === 'override' ? 'tulsi' : 'ochre'}>
+                  {kinship.confidence === 'exact'
+                    ? 'Verified path'
+                    : kinship.confidence === 'override'
+                    ? 'User override'
+                    : kinship.confidence === 'ambiguous'
+                    ? 'Needs more detail'
+                    : kinship.confidence === 'unknown'
+                    ? 'Unconnected'
+                    : 'Partial path'}
+                </Badge>
+              )}
+            </div>
+
+            {kinship && !relative.is_self && (
+              <p className="mt-1.5 text-xs text-ink-muted">{kinship.explanation}</p>
+            )}
+
+            <div className="mt-3 flex flex-wrap gap-3 text-xs text-ink-muted">
+              {relative.phone && (
+                <a
+                  href={`tel:${relative.phone}`}
+                  className="inline-flex items-center gap-1 font-medium text-tulsi hover:underline"
+                >
+                  <Phone className="h-3.5 w-3.5" />
+                  {relative.phone}
+                </a>
+              )}
+              {relative.city && (
+                <span className="inline-flex items-center gap-1">
+                  <MapPin className="h-3.5 w-3.5" />
+                  {relative.city}
+                </span>
+              )}
+              <span>{languageLabel(relative.preferred_language)}</span>
+              <span>Last contacted: {formatRelativeDate(relative.last_contacted_at)}</span>
+            </div>
+          </div>
+        </div>
+      </Card>
+
+      {/* Main 2-column grid */}
+      <div className="grid gap-6 lg:grid-cols-3">
+        {/* Left 2 Columns: Preparation Card + Post-call Note + Proposals + Timeline */}
+        <div className="space-y-6 lg:col-span-2">
+          {/* Conversation Preparation Card */}
+          <Card className="p-6">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display text-2xl font-semibold text-ink">
+                  Conversation Preparation Card
+                </h2>
+                <p className="text-xs text-ink-muted">
+                  Verified profile facts are kept clearly separate from suggested conversation starters.
+                </p>
+              </div>
+              <Badge tone="tulsi">
+                <ShieldCheck className="h-3 w-3" />
+                Verified facts first
+              </Badge>
+            </div>
+
+            {/* Verified Approved Memories */}
+            <div className="mb-5">
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                Approved Memories ({prep.approved_memories.length})
+              </h3>
+              {prep.approved_memories.length === 0 ? (
+                <p className="rounded-xl bg-courtyard/60 px-4 py-3 text-sm text-ink-muted">
+                  No approved memories yet. Record a short note after your next call—memories only
+                  appear here after you approve them.
+                </p>
+              ) : (
+                <ul className="space-y-2">
+                  {prep.approved_memories.map((mem) => (
+                    <li
+                      key={mem.id}
+                      className="flex flex-wrap items-start justify-between gap-2 rounded-xl border border-tulsi/15 bg-tulsi-soft/40 px-4 py-2.5"
+                    >
+                      <span className="text-sm text-ink">{mem.content}</span>
+                      <Badge tone="tulsi">{cleanCategory(mem.category)}</Badge>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            {/* Suggested Conversation Starters */}
+            <div className="rounded-xl border border-line bg-ivory/80 p-4">
+              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-terracotta">
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Conversation Starters
+                </h3>
+                <Badge tone={prep.starters_ai_generated ? 'terracotta' : 'neutral'}>
+                  {prep.starters_ai_generated
+                    ? `AI Suggestion · ${prep.starters_provider}`
+                    : 'Built from saved facts'}
+                </Badge>
+              </div>
+              <ul className="space-y-2">
+                {prep.conversation_starters.map((s, idx) => (
+                  <li key={idx} className="text-sm text-ink">
+                    <span className="font-medium">&ldquo;{s.text}&rdquo;</span>
+                    <span className="ml-2 text-xs text-ink-muted">— {s.basis}</span>
+                  </li>
+                ))}
+              </ul>
+              {prep.ai_notice && (
+                <p className="mt-2.5 text-[11px] text-ink-muted">{prep.ai_notice}</p>
+              )}
+            </div>
+          </Card>
+
+          {/* Pending Memory Proposals */}
+          {prep.pending_proposals.length > 0 && (
+            <Card className="p-6">
+              <h2 className="font-display mb-1 text-2xl font-semibold text-ink">
+                Review Proposed Memories ({prep.pending_proposals.length})
+              </h2>
+              <p className="mb-4 text-xs text-ink-muted">
+                Edit, approve, or reject each proposal. Unapproved items never enter the profile.
+              </p>
+              <MemoryProposalList
+                proposals={prep.pending_proposals}
+                busyId={updateMemoryMut.isPending ? updateMemoryMut.variables?.memoryId : null}
+                onApprove={async (memoryId, content) => {
+                  await updateMemoryMut.mutateAsync({ memoryId, status: 'approved', content });
+                }}
+                onReject={async (memoryId) => {
+                  await updateMemoryMut.mutateAsync({ memoryId, status: 'rejected' });
+                }}
+              />
+            </Card>
+          )}
+
+          {/* Post-call Note Composer */}
+          {!relative.is_self && (
+            <Card className="p-6">
+              <div className="mb-3 flex items-center gap-2">
+                <MessageCircle className="h-4 w-4 text-tulsi" />
+                <h2 className="font-display text-2xl font-semibold text-ink">
+                  After your call
+                </h2>
+              </div>
+              <p className="mb-4 text-xs text-ink-muted">
+                Jot down a quick typed or voice note (≤30s). Aangan will propose useful memories for
+                you to review before saving.
+              </p>
+
+              <div className="mb-3">
+                <VoiceRecorder
+                  languageCode={relative.preferred_language}
+                  consentGiven={consentGiven}
+                  onConsentChange={setConsentGiven}
+                  onTranscribed={(res) => {
+                    setNoteContent(res.transcript);
+                    setOriginalTranscript(res.originalTranscript);
+                    setVoiceDuration(res.durationSeconds);
+                    setTranscriptionProvider(res.provider);
+                    setNoteSource('voice');
+                  }}
+                />
+              </div>
+
+              <form onSubmit={handleNoteSubmit} className="space-y-3">
+                <Label htmlFor="post-call-note" className="sr-only">
+                  Conversation note
+                </Label>
+                <Textarea
+                  id="post-call-note"
+                  rows={3}
+                  value={noteContent}
+                  onChange={(e) => setNoteContent(e.target.value)}
+                  placeholder="Example: Recovering well from knee surgery and enjoys tending marigold pots every morning."
+                />
+
+                {noteSource === 'voice' && (
+                  <p className="text-xs text-tulsi">
+                    Voice transcript attached ({voiceDuration?.toFixed(1)}s). Feel free to edit the
+                    text above before saving.
+                  </p>
+                )}
+
+                {noteNotice && (
+                  <div className="rounded-xl bg-tulsi-soft/70 px-3.5 py-2 text-xs text-tulsi">
+                    {noteNotice}
+                  </div>
+                )}
+                {noteError && (
+                  <div className="rounded-xl bg-clay-red-soft px-3.5 py-2 text-xs text-clay-red">
+                    {noteError}
+                  </div>
+                )}
+
+                <div className="flex justify-end">
+                  <Button type="submit" disabled={saveNoteMut.isPending || !noteContent.trim()}>
+                    {saveNoteMut.isPending ? 'Saving & proposing...' : 'Save note & propose memories'}
+                  </Button>
+                </div>
+              </form>
+            </Card>
+          )}
+
+          {/* Chronological Timeline */}
+          <Card className="p-6">
+            <div className="mb-4 flex items-center gap-2">
+              <History className="h-4 w-4 text-tulsi" />
+              <h2 className="font-display text-2xl font-semibold text-ink">Timeline</h2>
+            </div>
+
+            {timeline.length === 0 ? (
+              <p className="text-sm text-ink-muted">Your history together will appear here.</p>
+            ) : (
+              <ol className="relative space-y-4 border-l border-line pl-5">
+                {timeline.map((item) => {
+                  const hasSource = Boolean(item.source_note_content);
+                  const isOpen = expandedSourceId === item.id;
+                  return (
+                    <li key={item.id} className="relative">
+                      <span className="absolute -left-[25px] top-1.5 h-2.5 w-2.5 rounded-full border-2 border-surface bg-tulsi" />
+                      <div className="rounded-xl border border-line bg-ivory/50 p-3.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-xs font-semibold text-ink">{item.title}</span>
+                            {item.badge && (
+                              <Badge tone={item.item_type === 'approved_memory' ? 'tulsi' : item.item_type === 'elder_replied' ? 'terracotta' : 'neutral'}>
+                                {item.badge}
+                              </Badge>
+                            )}
+                          </div>
+                          <span className="text-[11px] text-ink-muted">
+                            {formatDateTime(item.timestamp)}
+                          </span>
+                        </div>
+                        <p className="mt-1.5 text-sm text-ink">{item.content}</p>
+                        {hasSource && (
+                          <div className="mt-2">
+                            <button
+                              type="button"
+                              onClick={() => setExpandedSourceId(isOpen ? null : item.id)}
+                              className="cursor-pointer text-xs font-medium text-tulsi hover:underline"
+                            >
+                              {isOpen ? 'Hide source note' : 'Inspect source note'}
+                            </button>
+                            {isOpen && (
+                              <p className="mt-1.5 rounded-lg bg-courtyard px-3 py-2 text-xs text-ink-muted">
+                                Source: &ldquo;{item.source_note_content}&rdquo;
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+          </Card>
+        </div>
+
+        {/* Right Sidebar: Reminders, Important Dates, Elder Links */}
+        <div className="space-y-6">
+          {/* Active Reminders */}
+          {!relative.is_self && (
+            <Card className="p-5">
+              <div className="mb-3 flex items-center justify-between">
+                <h3 className="flex items-center gap-2 font-display text-xl font-semibold text-ink">
+                  <Bell className="h-4 w-4 text-tulsi" />
+                  Reminders
+                </h3>
+                <Button size="sm" variant="ghost" onClick={() => setRemOpen(true)}>
+                  + Add
+                </Button>
+              </div>
+              {prep.active_reminders.length === 0 ? (
+                <p className="text-xs text-ink-muted">No active reminders for {relative.full_name}.</p>
+              ) : (
+                <ul className="space-y-2">
+                  {prep.active_reminders.map((r) => (
+                    <li key={r.id} className="rounded-xl bg-courtyard/60 p-3 text-xs">
+                      <p className="font-semibold text-ink">{r.title}</p>
+                      <p className="mt-0.5 text-ink-muted">
+                        {r.cadence} · {formatDueDate(r.next_due_at)}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+          )}
+
+          {/* Important Dates */}
+          <Card className="p-5">
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="flex items-center gap-2 font-display text-xl font-semibold text-ink">
+                <CalendarHeart className="h-4 w-4 text-terracotta" />
+                Important Dates
+              </h3>
+              <Button size="sm" variant="ghost" onClick={() => setDateOpen(true)}>
+                + Add
+              </Button>
+            </div>
+            {prep.important_dates.length === 0 ? (
+              <p className="text-xs text-ink-muted">Add birthdays, anniversaries, or festivals.</p>
+            ) : (
+              <ul className="space-y-2">
+                {prep.important_dates.map((d) => (
+                  <li
+                    key={d.id}
+                    className="flex items-center justify-between rounded-xl bg-courtyard/60 px-3 py-2 text-xs"
+                  >
+                    <div>
+                      <p className="font-medium text-ink">{d.title}</p>
+                      <span className="text-ink-muted">{formatShortDate(d.date_value)}</span>
+                    </div>
+                    {d.days_until !== null && <Badge tone="neutral">{d.days_until}d</Badge>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+
+          {/* Elder Links */}
+          {!relative.is_self && (
+            <Card className="p-5">
+              <div className="mb-3 flex items-center justify-between">
+                <h3 className="flex items-center gap-2 font-display text-xl font-semibold text-ink">
+                  <Link2 className="h-4 w-4 text-tulsi" />
+                  Elder Links
+                </h3>
+                <Button size="sm" variant="ghost" onClick={() => { setFreshShare(null); setElderOpen(true); }}>
+                  + Share
+                </Button>
+              </div>
+              <p className="mb-3 text-xs text-ink-muted">
+                Send a large-text greeting link that never exposes your private notes.
+              </p>
+              {elderLinks.length === 0 ? (
+                <p className="text-xs text-ink-muted">No links created yet.</p>
+              ) : (
+                <ul className="space-y-2.5">
+                  {elderLinks.map((lnk) => (
+                    <li key={lnk.id} className="rounded-xl border border-line bg-ivory/60 p-3 text-xs">
+                      <div className="mb-1 flex items-center justify-between gap-2">
+                        <Badge tone={lnk.is_active ? 'tulsi' : 'neutral'}>
+                          {lnk.is_active ? 'Active' : lnk.revoked_at ? 'Revoked' : 'Expired'}
+                        </Badge>
+                        {lnk.is_active && (
+                          <button
+                            type="button"
+                            onClick={() => revokeElderMut.mutate(lnk.id)}
+                            className="inline-flex cursor-pointer items-center gap-1 font-medium text-clay-red hover:underline"
+                          >
+                            <Link2Off className="h-3 w-3" />
+                            Revoke
+                          </button>
+                        )}
+                      </div>
+                      <p className="line-clamp-2 text-ink">{lnk.display_message}</p>
+                      {lnk.responses.length > 0 && (
+                        <div className="mt-2 rounded-lg bg-tulsi-soft/50 px-2.5 py-1.5 text-tulsi">
+                          Latest reply: &ldquo;{lnk.responses[0].message ?? lnk.responses[0].response_type}&rdquo;
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+          )}
+
+          {/* Private notes */}
+          {relative.notes && (
+            <Card className="p-5">
+              <h3 className="font-display mb-2 text-xl font-semibold text-ink">Private Notes</h3>
+              <p className="whitespace-pre-wrap text-xs leading-relaxed text-ink-muted">
+                {relative.notes}
+              </p>
+            </Card>
+          )}
+        </div>
+      </div>
+
+      {/* Edit Relative Dialog */}
+      <RelativeFormDialog
+        open={editOpen}
+        onOpenChange={setEditOpen}
+        initial={relative}
+        onSubmit={async (payload) => {
+          await editRelativeMut.mutateAsync(payload);
+        }}
+      />
+
+      {/* Delete Confirmation Dialog */}
+      <Dialog
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        title={`Remove ${relative.full_name}?`}
+        description="This permanently deletes their profile along with all dependent relationships, conversation notes, memories, reminders, dates, timeline events, and elder links."
+      >
+        <div className="flex justify-end gap-2 pt-2">
+          <Button variant="ghost" onClick={() => setDeleteOpen(false)}>
+            Cancel
+          </Button>
+          <Button
+            variant="danger"
+            disabled={deleteRelativeMut.isPending}
+            onClick={() => deleteRelativeMut.mutate()}
+          >
+            {deleteRelativeMut.isPending ? 'Deleting...' : 'Delete permanently'}
+          </Button>
+        </div>
+      </Dialog>
+
+      {/* Add Important Date Dialog */}
+      <Dialog open={dateOpen} onOpenChange={setDateOpen} title="Add important date">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            addDateMut.mutate();
+          }}
+          className="space-y-4"
+        >
+          <div>
+            <Label htmlFor="dt-title">Title</Label>
+            <Input
+              id="dt-title"
+              required
+              value={dateTitle}
+              onChange={(e) => setDateTitle(e.target.value)}
+              placeholder="e.g. Wedding Anniversary"
+            />
+          </div>
+          <div>
+            <Label htmlFor="dt-val">Date</Label>
+            <Input
+              id="dt-val"
+              type="date"
+              required
+              value={dateValue}
+              onChange={(e) => setDateValue(e.target.value)}
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setDateOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={addDateMut.isPending}>
+              Save date
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+
+      {/* Quick Reminder Dialog */}
+      <Dialog open={remOpen} onOpenChange={setRemOpen} title={`Reminder for ${relative.full_name}`}>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            addReminderMut.mutate();
+          }}
+          className="space-y-4"
+        >
+          <div>
+            <Label htmlFor="qrem-title">Title</Label>
+            <Input
+              id="qrem-title"
+              required
+              value={remTitle}
+              onChange={(e) => setRemTitle(e.target.value)}
+              placeholder="e.g. Sunday tea-time call"
+            />
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <Label htmlFor="qrem-cad">Cadence</Label>
+              <Select
+                id="qrem-cad"
+                value={remCadence}
+                onChange={(e) => setRemCadence(e.target.value as ReminderCadence)}
+              >
+                <option value="once">One time</option>
+                <option value="daily">Daily</option>
+                <option value="weekly">Weekly</option>
+                <option value="biweekly">Every 2 weeks</option>
+                <option value="monthly">Monthly</option>
+                <option value="quarterly">Quarterly</option>
+                <option value="yearly">Yearly</option>
+              </Select>
+            </div>
+            <div>
+              <Label htmlFor="qrem-due">Due</Label>
+              <Input
+                id="qrem-due"
+                type="datetime-local"
+                required
+                value={remDue}
+                onChange={(e) => setRemDue(e.target.value)}
+              />
+            </div>
+          </div>
+          <div>
+            <Label htmlFor="qrem-ctx">Context note</Label>
+            <Input
+              id="qrem-ctx"
+              value={remCtx}
+              onChange={(e) => setRemCtx(e.target.value)}
+              placeholder="Optional memory prompt"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setRemOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={addReminderMut.isPending}>
+              Save reminder
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+
+      {/* Elder Link Dialog */}
+      <Dialog
+        open={elderOpen}
+        onOpenChange={setElderOpen}
+        title="Share an Elder-Friendly Greeting Link"
+        description="Creates an expiring, revocable link with large text and voice playback. Private notes and other relatives are NEVER exposed."
+      >
+        {freshShare ? (
+          <div className="space-y-4">
+            <div className="rounded-xl bg-tulsi-soft/60 p-4 text-sm text-tulsi">
+              Link ready! Share it over WhatsApp or SMS. It expires automatically on{' '}
+              {formatDateTime(freshShare.link.expires_at)}.
+            </div>
+            <div>
+              <Label htmlFor="share-url-out">Elder link URL</Label>
+              <div className="flex gap-2">
+                <Input id="share-url-out" readOnly value={freshShare.share_url} />
+                <Button variant="outline" onClick={() => copyShareUrl(freshShare.share_url)}>
+                  <Copy className="h-4 w-4" />
+                  {copiedUrl ? 'Copied' : 'Copy'}
+                </Button>
+              </div>
+            </div>
+            <div className="flex flex-wrap justify-between gap-2 pt-2">
+              <a
+                href={freshShare.share_url}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 text-sm font-medium text-tulsi hover:underline"
+              >
+                <ExternalLink className="h-4 w-4" />
+                Open elder view
+              </a>
+              <Button onClick={() => setElderOpen(false)}>Done</Button>
+            </div>
+          </div>
+        ) : (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              createElderMut.mutate();
+            }}
+            className="space-y-4"
+          >
+            <div>
+              <Label htmlFor="eld-msg">Warm message to display &amp; read aloud</Label>
+              <Textarea
+                id="eld-msg"
+                rows={3}
+                required
+                value={elderMessage}
+                onChange={(e) => setElderMessage(e.target.value)}
+              />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <Label htmlFor="eld-lang">Language for voice playback</Label>
+                <Select
+                  id="eld-lang"
+                  value={elderLang}
+                  onChange={(e) => setElderLang(e.target.value)}
+                >
+                  {LANGUAGE_OPTIONS.map((l) => (
+                    <option key={l.code} value={l.code}>
+                      {l.label}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <div>
+                <Label htmlFor="eld-exp">Expires in</Label>
+                <Select
+                  id="eld-exp"
+                  value={String(elderHours)}
+                  onChange={(e) => setElderHours(Number(e.target.value))}
+                >
+                  <option value="24">24 hours</option>
+                  <option value="72">3 days</option>
+                  <option value="168">7 days</option>
+                  <option value="720">30 days</option>
+                </Select>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" onClick={() => setElderOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={createElderMut.isPending}>
+                {createElderMut.isPending ? 'Generating...' : 'Generate link'}
+              </Button>
+            </div>
+          </form>
+        )}
+      </Dialog>
+    </div>
+  );
+}

@@ -1,0 +1,176 @@
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import secrets
+import time
+from dataclasses import dataclass
+from typing import Annotated
+
+import httpx
+from fastapi import Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy.orm import Session
+
+from app.config import Settings, get_settings
+from app.database import get_db
+from app.models import FamilySpace, LocalUser
+
+bearer_scheme = HTTPBearer(auto_error=False)
+
+
+@dataclass(frozen=True)
+class AuthenticatedUser:
+    user_id: str
+    email: str | None = None
+
+
+def _b64url_encode(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+
+def _b64url_decode(data: str) -> bytes:
+    padding = "=" * (-len(data) % 4)
+    return base64.urlsafe_b64decode(data + padding)
+
+
+def hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    dk = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=2**14, r=8, p=1, dklen=32)
+    return f"scrypt${_b64url_encode(salt)}${_b64url_encode(dk)}"
+
+
+def verify_password(password: str, stored_hash: str) -> bool:
+    try:
+        algo, salt_b64, dk_b64 = stored_hash.split("$", 2)
+        if algo != "scrypt":
+            return False
+        salt = _b64url_decode(salt_b64)
+        expected = _b64url_decode(dk_b64)
+        actual = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=2**14, r=8, p=1, dklen=len(expected))
+        return hmac.compare_digest(actual, expected)
+    except Exception:
+        return False
+
+
+def create_hs256_jwt(payload: dict, secret: str, expire_hours: int) -> str:
+    now = int(time.time())
+    body = {
+        **payload,
+        "iat": now,
+        "exp": now + expire_hours * 3600,
+    }
+    header_b64 = _b64url_encode(json.dumps({"alg": "HS256", "typ": "JWT"}, separators=(",", ":")).encode())
+    payload_b64 = _b64url_encode(json.dumps(body, separators=(",", ":")).encode())
+    signing_input = f"{header_b64}.{payload_b64}".encode("ascii")
+    sig = hmac.new(secret.encode("utf-8"), signing_input, hashlib.sha256).digest()
+    return f"{header_b64}.{payload_b64}.{_b64url_encode(sig)}"
+
+
+def decode_hs256_jwt(token: str, secret: str) -> dict:
+    parts = token.split(".")
+    if len(parts) != 3:
+        raise ValueError("Malformed token")
+    header_b64, payload_b64, sig_b64 = parts
+    signing_input = f"{header_b64}.{payload_b64}".encode("ascii")
+    expected_sig = hmac.new(secret.encode("utf-8"), signing_input, hashlib.sha256).digest()
+    actual_sig = _b64url_decode(sig_b64)
+    if not hmac.compare_digest(expected_sig, actual_sig):
+        raise ValueError("Invalid token signature")
+    payload = json.loads(_b64url_decode(payload_b64).decode("utf-8"))
+    exp = payload.get("exp")
+    if exp is None or int(exp) < int(time.time()):
+        raise ValueError("Token expired")
+    return payload
+
+
+def hash_elder_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def ensure_family_space(db: Session, user_id: str, display_name: str, family_name: str = "Our Aangan", preferred_language: str = "en-IN") -> FamilySpace:
+    space = db.query(FamilySpace).filter(FamilySpace.owner_id == user_id).first()
+    if space is None:
+        space = FamilySpace(
+            owner_id=user_id,
+            display_name=display_name,
+            family_name=family_name,
+            preferred_language=preferred_language,
+            onboarding_completed=False,
+        )
+        db.add(space)
+        db.commit()
+        db.refresh(space)
+    return space
+
+
+def _verify_supabase_token(token: str, settings: Settings) -> AuthenticatedUser:
+    # Fast local verification if SUPABASE_JWT_SECRET is provided.
+    if settings.supabase_jwt_secret:
+        try:
+            payload = decode_hs256_jwt(token, settings.supabase_jwt_secret)
+            sub = payload.get("sub")
+            if not sub:
+                raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid Supabase token.")
+            return AuthenticatedUser(user_id=str(sub), email=payload.get("email"))
+        except ValueError:
+            pass
+
+    # Fallback: authoritative server-side verification via Supabase Auth API.
+    if not settings.supabase_configured:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Supabase auth is enabled but SUPABASE_URL / SUPABASE_ANON_KEY are not configured.",
+        )
+    try:
+        resp = httpx.get(
+            f"{settings.supabase_url.rstrip('/')}/auth/v1/user",
+            headers={
+                "Authorization": f"Bearer {token}",
+                "apikey": settings.supabase_anon_key,
+            },
+            timeout=10.0,
+        )
+    except httpx.HTTPError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Could not reach Supabase Auth service.",
+        ) from exc
+
+    if resp.status_code != 200:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired session.")
+    data = resp.json()
+    return AuthenticatedUser(user_id=str(data["id"]), email=data.get("email"))
+
+
+def get_current_user(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
+    db: Annotated[Session, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> AuthenticatedUser:
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required.",
+        )
+    token = credentials.credentials
+    if settings.auth_mode.lower() == "supabase":
+        return _verify_supabase_token(token, settings)
+
+    try:
+        payload = decode_hs256_jwt(token, settings.local_jwt_secret)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired session token.",
+        ) from exc
+
+    user_id = payload.get("sub")
+    if not user_id:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid session token.")
+    user = db.query(LocalUser).filter(LocalUser.id == user_id).first()
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Account no longer exists.")
+    return AuthenticatedUser(user_id=user.id, email=user.email)
