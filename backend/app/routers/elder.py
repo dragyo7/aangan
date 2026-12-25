@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy.orm import Session
 
 from app.ai import get_ai_provider
+from app.ai.tts_cache import tts_cache
 from app.auth import AuthenticatedUser, ensure_family_space, get_current_user, hash_elder_token
 from app.config import Settings, get_settings
 from app.database import get_db
@@ -142,6 +143,7 @@ def revoke_elder_link(
     link.revoked_at = utcnow()
     db.commit()
     db.refresh(link)
+    tts_cache.evict_scope(f"elder_link:{link.id}")
     rel = db.query(Relative).filter(Relative.id == link.relative_id).first()
     return _to_link_out(link, rel.full_name if rel else None)
 
@@ -233,10 +235,11 @@ async def public_elder_tts(
     rate_limiter.check(f"elder:tts:{client_ip(request)}", limit=6, window_seconds=60)
     link, _rel = _get_active_public_link(db, token)
     provider = get_ai_provider(settings)
-    # Synthesize ONLY the message explicitly written for this elder link.
+    # Synthesize ONLY the message explicitly written for this elder link, scoped strictly to link.id.
     result = await provider.synthesize_speech(
         text=link.display_message,
         language_code=body.language_code or link.language_code,
+        cache_scope=f"elder_link:{link.id}",
     )
     return SynthesizeOut(
         available=result.available,

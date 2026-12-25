@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.ai import get_ai_provider
+from app.ai.safety import filter_memory_proposals
 from app.auth import AuthenticatedUser, get_current_user
 from app.config import Settings, get_settings
 from app.database import get_db
@@ -61,6 +62,16 @@ async def _run_memory_proposals(
         note_text=note.content,
     )
 
+    # Defense-in-depth: never let sensitive credentials or injection text enter approval queue.
+    safe_proposals, dropped_count = filter_memory_proposals(result.proposals)
+    notice = result.notice
+    if dropped_count > 0 and not (notice and "Removed " in notice):
+        extra = (
+            f"Removed {dropped_count} draft item(s) that looked like sensitive credentials "
+            "or unsafe instructions."
+        )
+        notice = f"{notice} {extra}".strip() if notice else extra
+
     existing_norms = {
         m.content.strip().lower()
         for m in db.query(Memory)
@@ -68,7 +79,7 @@ async def _run_memory_proposals(
         .all()
     }
     created_memories: list[Memory] = []
-    for item in result.proposals:
+    for item in safe_proposals:
         norm = item.content.strip().lower()
         if not norm or norm in existing_norms:
             continue
@@ -95,7 +106,7 @@ async def _run_memory_proposals(
         note_id=note.id,
         provider=result.provider,
         is_ai_generated=result.is_ai_generated,
-        notice=result.notice,
+        notice=notice,
         proposals=enrich_memories_batch(db, created_memories),
     )
 

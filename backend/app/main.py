@@ -7,6 +7,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.ai.client import close_sarvam_client, init_sarvam_client
 from app.config import get_settings
 from app.database import init_db
 from app.routers import auth, dashboard, demo, elder, memories, notes, relationships, relatives, reminders, voice
@@ -17,7 +18,11 @@ logger = logging.getLogger("aangan.api")
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
-    yield
+    await init_sarvam_client()
+    try:
+        yield
+    finally:
+        await close_sarvam_client()
 
 
 def create_app() -> FastAPI:

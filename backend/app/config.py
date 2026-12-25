@@ -39,8 +39,15 @@ class Settings(BaseSettings):
     sarvam_llm_model: str = "sarvam-105b"
     sarvam_tts_model: str = "bulbul:v4-flash"
     sarvam_tts_speaker: str = "kavya_hi_conversational"
+    sarvam_tts_speakers_json: str = ""  # Optional JSON map: {"mr-IN": "<verified_v4_persona>", ...}
     sarvam_translate_model: str = "sarvam-translate:v1"
-    sarvam_timeout_seconds: float = 25.0
+    sarvam_timeout_seconds: float = 25.0  # Legacy fallback upper bound
+    sarvam_stt_timeout_seconds: float = 15.0
+    sarvam_llm_timeout_seconds: float = 12.0
+    sarvam_tts_timeout_seconds: float = 10.0
+    sarvam_translate_timeout_seconds: float = 10.0
+    sarvam_max_retries: int = 1
+    sarvam_tts_cache_ttl_seconds: int = 86400
 
     # MVP voice cap (seconds)
     max_voice_duration_seconds: float = 30.0

@@ -99,6 +99,7 @@ class AIProvider(ABC):
         text: str,
         language_code: str,
         speaker: str | None = None,
+        cache_scope: str | None = None,
     ) -> SynthesisResult: ...
 
     @abstractmethod

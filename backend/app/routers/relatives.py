@@ -10,11 +10,12 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.orm import Session
 
 from app.ai import get_ai_provider
+from app.ai.tts_cache import tts_cache
 from app.auth import AuthenticatedUser, get_current_user
 from app.config import Settings, get_settings
 from app.database import get_db
 from app.kinship import derive_kinship
-from app.models import ConversationNote, ImportantDate, Memory, Relative, Reminder, TimelineEvent
+from app.models import ConversationNote, ElderLink, ImportantDate, Memory, Relative, Reminder, TimelineEvent
 from app.routers.helpers import (
     display_relationship_for,
     enrich_memories_batch,
@@ -211,10 +212,19 @@ def delete_relative(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Cannot delete your own anchor profile from the family tree.",
         )
+    # SR-08: evict all dependent elder-link cached audio before deleting the relative.
+    elder_link_ids = [
+        row[0]
+        for row in db.query(ElderLink.id)
+        .filter(ElderLink.owner_id == user.user_id, ElderLink.relative_id == rel.id)
+        .all()
+    ]
     # Foreign keys & ORM cascades delete dependent relationships, notes, memories,
     # reminders, important dates, timeline events, elder links, and elder responses.
     db.delete(rel)
     db.commit()
+    for link_id in elder_link_ids:
+        tts_cache.evict_scope(f"elder_link:{link_id}")
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

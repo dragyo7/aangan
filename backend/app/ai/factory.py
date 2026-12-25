@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from app.ai.base import AIProvider
 from app.ai.fallback import FallbackAIProvider
-from app.ai.sarvam import SarvamAIProvider
+from app.ai.sarvam import SarvamAIProvider, parse_speaker_overrides
 from app.config import Settings, get_settings
 
 
@@ -16,8 +16,15 @@ def get_ai_provider(settings: Settings | None = None) -> AIProvider:
             llm_model=cfg.sarvam_llm_model,
             tts_model=cfg.sarvam_tts_model,
             tts_speaker=cfg.sarvam_tts_speaker,
+            tts_speaker_map=parse_speaker_overrides(cfg.sarvam_tts_speakers_json),
             translate_model=cfg.sarvam_translate_model,
             timeout_seconds=cfg.sarvam_timeout_seconds,
+            stt_timeout_seconds=cfg.sarvam_stt_timeout_seconds,
+            llm_timeout_seconds=cfg.sarvam_llm_timeout_seconds,
+            tts_timeout_seconds=cfg.sarvam_tts_timeout_seconds,
+            translate_timeout_seconds=cfg.sarvam_translate_timeout_seconds,
+            max_retries=cfg.sarvam_max_retries,
+            tts_cache_ttl_seconds=cfg.sarvam_tts_cache_ttl_seconds,
         )
     return FallbackAIProvider(
         reason="SARVAM_API_KEY is not configured in backend environment."

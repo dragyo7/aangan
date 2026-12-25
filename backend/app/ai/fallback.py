@@ -20,6 +20,8 @@ from app.ai.base import (
     TranslationResult,
 )
 
+from app.ai.safety import contains_prompt_injection, contains_sensitive_data
+
 _CATEGORY_RULES: list[tuple[MemoryCategory, tuple[str, ...]]] = [
     ("health", ("surgery", "doctor", "hospital", "medicine", "recover", "pain", "checkup", "knee", "bp", "sugar", "fever", "health", "तबीयत", "दवा", "औषध", "आजार")),
     ("interest", ("garden", "gardening", "plant", "music", "book", "cook", "cooking", "recipe", "temple", "walk", "yoga", "cricket", "hobby", "enjoy", "loves", "likes", "fond of", "बागकाम", "आवड")),
@@ -29,14 +31,6 @@ _CATEGORY_RULES: list[tuple[MemoryCategory, tuple[str, ...]]] = [
     ("followup", ("call back", "send", "remind", "next week", "next month", "follow up", "ask about", "promised", "share photo", "photos")),
 ]
 
-_SENSITIVE_PATTERN = re.compile(
-    r"\b(password|passcode|otp|cvv|pin\s*code|atm\s*pin|upi\s*pin|aadhaar|aadhar|pan\s*number|card\s*number|bank\s*account|secret\s*key|api[_\s-]*key)\b",
-    re.I,
-)
-_PROMPT_INJECTION_PATTERN = re.compile(
-    r"(ignore\s+(all\s+)?(previous|prior|above)\s+instructions|system\s*prompt|you\s+are\s+now\s+|auto[- ]?approve)",
-    re.I,
-)
 _UNCERTAINTY_PATTERN = re.compile(
     r"\b(maybe|might|perhaps|possibly|not\s+sure|unsure|rumou?r|unconfirmed|probably|i\s+think|shayad|शायद|कदाचित)\b",
     re.I,
@@ -79,7 +73,7 @@ def extract_grounded_candidates(note_text: str) -> list[ProposedMemoryDTO]:
             if len(text) < 8:
                 continue
             # Never turn obvious secrets/OTPs/passwords or prompt-injection payloads into memory proposals.
-            if _SENSITIVE_PATTERN.search(text) or _PROMPT_INJECTION_PATTERN.search(text):
+            if contains_sensitive_data(text) or contains_prompt_injection(text):
                 continue
             if len(text) > 220:
                 text = text[:217].rstrip() + "..."
@@ -190,6 +184,7 @@ class FallbackAIProvider(AIProvider):
         text: str,
         language_code: str,
         speaker: str | None = None,
+        cache_scope: str | None = None,
     ) -> SynthesisResult:
         return SynthesisResult(
             available=False,

@@ -220,7 +220,17 @@ def delete_my_data(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> dict[str, str]:
     """Permanently delete all family data owned by the authenticated user."""
+    from app.ai.tts_cache import tts_cache
+
     uid = user.user_id
+    # Evict any cached TTS audio scoped to this user or their elder links before deleting rows.
+    elder_link_ids = [
+        row[0] for row in db.query(ElderLink.id).filter(ElderLink.owner_id == uid).all()
+    ]
+    tts_cache.evict_scope(f"owner:{uid}")
+    for link_id in elder_link_ids:
+        tts_cache.evict_scope(f"elder_link:{link_id}")
+
     # Delete child-to-parent explicitly so deletion is deterministic on both SQLite and PostgreSQL.
     for model in (
         ElderResponse,

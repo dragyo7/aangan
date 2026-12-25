@@ -1,12 +1,11 @@
 from __future__ import annotations
 
-import io
-import wave
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 
 from app.ai import get_ai_provider
+from app.ai.audio import inspect_audio
 from app.auth import AuthenticatedUser, get_current_user
 from app.config import Settings, get_settings
 from app.schemas import SynthesizeIn, SynthesizeOut, TranscribeOut, TranslateIn, TranslateOut, VoiceStatusOut
@@ -26,20 +25,6 @@ _ALLOWED_AUDIO_MIME_PREFIXES = (
     "audio/flac",
     "application/octet-stream",
 )
-
-
-def _inspect_wav_duration_seconds(audio_bytes: bytes) -> float | None:
-    """Best-effort server-side WAV duration check (does not trust client duration)."""
-    if len(audio_bytes) < 44 or audio_bytes[:4] != b"RIFF" or audio_bytes[8:12] != b"WAVE":
-        return None
-    try:
-        with wave.open(io.BytesIO(audio_bytes), "rb") as wf:
-            rate = wf.getframerate()
-            if rate <= 0:
-                return None
-            return wf.getnframes() / float(rate)
-    except Exception:
-        return None
 
 router = APIRouter(prefix="/voice", tags=["Voice & Sarvam AI"])
 
@@ -101,11 +86,31 @@ async def transcribe_voice_note(
             detail="Audio file exceeds the 10 MB safety limit.",
         )
 
-    server_wav_duration = _inspect_wav_duration_seconds(audio_bytes)
-    if server_wav_duration is not None and server_wav_duration > settings.max_voice_duration_seconds + 0.5:
+    inspection = inspect_audio(audio_bytes)
+    if inspection.detected_format is None:
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail="Unrecognized or unsupported audio container. Please record a standard audio clip or type your note.",
+        )
+    if (
+        inspection.duration_verified
+        and inspection.duration_seconds is not None
+        and inspection.duration_seconds > settings.max_voice_duration_seconds + 0.5
+    ):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Voice clips must be {int(settings.max_voice_duration_seconds)} seconds or shorter (detected {server_wav_duration:.1f}s).",
+            detail=(
+                f"Voice clips must be {int(settings.max_voice_duration_seconds)} seconds or shorter "
+                f"(detected {inspection.duration_seconds:.1f}s)."
+            ),
+        )
+
+    # SR-03: cap unverified-duration uploads (e.g., streaming WebM/FLAC/AAC/frag-MP4) at 2 MB.
+    _MAX_UNVERIFIED_BYTES = 2 * 1024 * 1024
+    if not inspection.duration_verified and len(audio_bytes) > _MAX_UNVERIFIED_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Could not verify duration for this large audio clip. Please record a shorter clip (<=30s) or upload WAV/M4A.",
         )
 
     provider = get_ai_provider(settings)
@@ -136,6 +141,7 @@ async def synthesize_text_to_speech(
         text=body.text,
         language_code=body.language_code,
         speaker=body.speaker,
+        cache_scope=f"owner:{user.user_id}",
     )
     return SynthesizeOut(
         available=result.available,
