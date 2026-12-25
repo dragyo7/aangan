@@ -1,0 +1,70 @@
+{
+  "auth_recovery": {
+    "signup_requires_confirm": "PASS",
+    "confirm_link_ui": "PASS",
+    "expired_link_ui": "PASS",
+    "request_recovery_ui": "PASS",
+    "password_update_ui_and_url_strip": "PASS",
+    "old_password_rejected": "PASS",
+    "new_password_login": "PASS"
+  },
+  "mobile_overflow": {
+    "dashboard": {
+      "320": false,
+      "360": false,
+      "390": false,
+      "412": false,
+      "768": false,
+      "1280": false
+    },
+    "relatives": {
+      "320": false,
+      "360": false,
+      "390": false,
+      "412": false,
+      "768": false,
+      "1280": false
+    },
+    "prep_card": {
+      "320": false,
+      "360": false,
+      "390": false,
+      "412": false,
+      "768": false,
+      "1280": false
+    },
+    "tree": {
+      "320": false,
+      "360": false,
+      "390": false,
+      "412": false,
+      "768": false,
+      "1280": false
+    },
+    "reminders": {
+      "320": false,
+      "360": false,
+      "390": false,
+      "412": false,
+      "768": false,
+      "1280": false
+    },
+    "settings": {
+      "320": false,
+      "360": false,
+      "390": false,
+      "412": false,
+      "768": false,
+      "1280": false
+    },
+    "elder_valid_360": false,
+    "elder_ended_360": false
+  },
+  "local_latencies_ms": {
+    "demo_seed": 313,
+    "prep_card_miss": 250,
+    "prep_card_hit": 219
+  },
+  "page_errors": [],
+  "duplicate_auth_config_count": 1
+}
