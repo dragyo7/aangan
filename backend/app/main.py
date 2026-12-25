@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -9,6 +10,8 @@ from fastapi.responses import JSONResponse
 from app.config import get_settings
 from app.database import init_db
 from app.routers import auth, dashboard, demo, elder, memories, notes, relationships, relatives, reminders, voice
+
+logger = logging.getLogger("aangan.api")
 
 
 @asynccontextmanager
@@ -52,8 +55,9 @@ def create_app() -> FastAPI:
         return response
 
     @app.exception_handler(Exception)
-    async def safe_exception_handler(_request: Request, _exc: Exception):  # type: ignore[no-untyped-def]
-        # Never leak internal tracebacks or secrets to clients.
+    async def safe_exception_handler(request: Request, exc: Exception):  # type: ignore[no-untyped-def]
+        # Log type/message server-side for diagnosis; never leak tracebacks or secrets to clients.
+        logger.error("Unhandled %s on %s %s: %s", type(exc).__name__, request.method, request.url.path, str(exc)[:300])
         return JSONResponse(
             status_code=500,
             content={"detail": "Something went wrong on our side. Please try again."},

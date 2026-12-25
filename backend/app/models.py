@@ -13,6 +13,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    Uuid,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -55,8 +56,8 @@ class RevokedToken(Base):
 class FamilySpace(Base):
     __tablename__ = "family_spaces"
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
-    owner_id: Mapped[str] = mapped_column(String(36), unique=True, nullable=False, index=True)
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=_uuid)
+    owner_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), unique=True, nullable=False, index=True)
     display_name: Mapped[str] = mapped_column(String(120), nullable=False)
     family_name: Mapped[str] = mapped_column(String(120), nullable=False, default="Our Aangan")
     preferred_language: Mapped[str] = mapped_column(String(16), nullable=False, default="en-IN")
@@ -68,8 +69,8 @@ class FamilySpace(Base):
 class Relative(Base):
     __tablename__ = "relatives"
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
-    owner_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=_uuid)
+    owner_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), nullable=False, index=True)
     full_name: Mapped[str] = mapped_column(String(120), nullable=False)
     nickname: Mapped[str | None] = mapped_column(String(80), nullable=True)
     is_self: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
@@ -114,13 +115,13 @@ class Relative(Base):
 class RelationshipEdge(Base):
     __tablename__ = "relationships"
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
-    owner_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=_uuid)
+    owner_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), nullable=False, index=True)
     from_relative_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("relatives.id", ondelete="CASCADE"), nullable=False, index=True
+        Uuid(as_uuid=False), ForeignKey("relatives.id", ondelete="CASCADE"), nullable=False, index=True
     )
     to_relative_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("relatives.id", ondelete="CASCADE"), nullable=False, index=True
+        Uuid(as_uuid=False), ForeignKey("relatives.id", ondelete="CASCADE"), nullable=False, index=True
     )
     relation_type: Mapped[str] = mapped_column(String(20), nullable=False)
     label_override: Mapped[str | None] = mapped_column(String(80), nullable=True)
@@ -139,10 +140,10 @@ class RelationshipEdge(Base):
 class ImportantDate(Base):
     __tablename__ = "important_dates"
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
-    owner_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=_uuid)
+    owner_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), nullable=False, index=True)
     relative_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("relatives.id", ondelete="CASCADE"), nullable=False, index=True
+        Uuid(as_uuid=False), ForeignKey("relatives.id", ondelete="CASCADE"), nullable=False, index=True
     )
     title: Mapped[str] = mapped_column(String(120), nullable=False)
     date_value: Mapped[date] = mapped_column(Date, nullable=False)
@@ -156,10 +157,10 @@ class ImportantDate(Base):
 class Reminder(Base):
     __tablename__ = "reminders"
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
-    owner_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=_uuid)
+    owner_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), nullable=False, index=True)
     relative_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("relatives.id", ondelete="CASCADE"), nullable=False, index=True
+        Uuid(as_uuid=False), ForeignKey("relatives.id", ondelete="CASCADE"), nullable=False, index=True
     )
     title: Mapped[str] = mapped_column(String(160), nullable=False)
     context_note: Mapped[str | None] = mapped_column(String(500), nullable=True)
@@ -184,10 +185,10 @@ class Reminder(Base):
 class ConversationNote(Base):
     __tablename__ = "conversation_notes"
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
-    owner_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=_uuid)
+    owner_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), nullable=False, index=True)
     relative_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("relatives.id", ondelete="CASCADE"), nullable=False, index=True
+        Uuid(as_uuid=False), ForeignKey("relatives.id", ondelete="CASCADE"), nullable=False, index=True
     )
     content: Mapped[str] = mapped_column(Text, nullable=False)
     original_transcript: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -212,13 +213,13 @@ class ConversationNote(Base):
 class Memory(Base):
     __tablename__ = "memories"
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
-    owner_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=_uuid)
+    owner_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), nullable=False, index=True)
     relative_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("relatives.id", ondelete="CASCADE"), nullable=False, index=True
+        Uuid(as_uuid=False), ForeignKey("relatives.id", ondelete="CASCADE"), nullable=False, index=True
     )
     source_note_id: Mapped[str | None] = mapped_column(
-        String(36), ForeignKey("conversation_notes.id", ondelete="CASCADE"), nullable=True, index=True
+        Uuid(as_uuid=False), ForeignKey("conversation_notes.id", ondelete="CASCADE"), nullable=True, index=True
     )
     content: Mapped[str] = mapped_column(String(600), nullable=False)
     category: Mapped[str] = mapped_column(String(32), nullable=False, default="life_update")
@@ -246,14 +247,14 @@ class Memory(Base):
 class TimelineEvent(Base):
     __tablename__ = "timeline_events"
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
-    owner_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=_uuid)
+    owner_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), nullable=False, index=True)
     relative_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("relatives.id", ondelete="CASCADE"), nullable=False, index=True
+        Uuid(as_uuid=False), ForeignKey("relatives.id", ondelete="CASCADE"), nullable=False, index=True
     )
     event_type: Mapped[str] = mapped_column(String(32), nullable=False)
     summary: Mapped[str] = mapped_column(String(400), nullable=False)
-    reference_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    reference_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
     relative: Mapped["Relative"] = relationship(back_populates="timeline_events")
@@ -262,10 +263,10 @@ class TimelineEvent(Base):
 class ElderLink(Base):
     __tablename__ = "elder_links"
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
-    owner_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=_uuid)
+    owner_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), nullable=False, index=True)
     relative_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("relatives.id", ondelete="CASCADE"), nullable=False, index=True
+        Uuid(as_uuid=False), ForeignKey("relatives.id", ondelete="CASCADE"), nullable=False, index=True
     )
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
     display_message: Mapped[str] = mapped_column(String(800), nullable=False)
@@ -285,13 +286,13 @@ class ElderLink(Base):
 class ElderResponse(Base):
     __tablename__ = "elder_responses"
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
-    owner_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=_uuid)
+    owner_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), nullable=False, index=True)
     elder_link_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("elder_links.id", ondelete="CASCADE"), nullable=False, index=True
+        Uuid(as_uuid=False), ForeignKey("elder_links.id", ondelete="CASCADE"), nullable=False, index=True
     )
     relative_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("relatives.id", ondelete="CASCADE"), nullable=False, index=True
+        Uuid(as_uuid=False), ForeignKey("relatives.id", ondelete="CASCADE"), nullable=False, index=True
     )
     response_type: Mapped[str] = mapped_column(String(24), nullable=False, default="message")
     message: Mapped[str | None] = mapped_column(String(600), nullable=True)
