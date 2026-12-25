@@ -5,12 +5,14 @@ import hashlib
 import hmac
 import json
 import secrets
+import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Annotated
+from typing import Annotated, Any
 
 import httpx
+import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
@@ -23,6 +25,8 @@ bearer_scheme = HTTPBearer(auto_error=False)
 
 LOCAL_JWT_ISSUER = "aangan-local-api"
 LOCAL_JWT_AUDIENCE = "aangan-authenticated"
+SUPABASE_ASYMMETRIC_ALGS = ("ES256", "RS256")
+JWKS_CACHE_TTL_SECONDS = 300
 
 
 @dataclass(frozen=True)
@@ -31,6 +35,32 @@ class AuthenticatedUser:
     email: str | None = None
     jti: str | None = None
     exp: int | None = None
+
+
+class _JWKSCache:
+    """Thread-safe TTL cache for Supabase asymmetric JWKS keys."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._entries: dict[str, tuple[float, dict[str, Any]]] = {}
+
+    def get(self, url: str) -> dict[str, Any] | None:
+        with self._lock:
+            entry = self._entries.get(url)
+            if entry and time.monotonic() < entry[0]:
+                return entry[1]
+            return None
+
+    def set(self, url: str, data: dict[str, Any], ttl: int = JWKS_CACHE_TTL_SECONDS) -> None:
+        with self._lock:
+            self._entries[url] = (time.monotonic() + ttl, data)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._entries.clear()
+
+
+jwks_cache = _JWKSCache()
 
 
 def _b64url_encode(raw: bytes) -> str:
@@ -140,6 +170,63 @@ def decode_hs256_jwt(
     return payload
 
 
+def _fetch_jwks(jwks_url: str, *, force_refresh: bool = False) -> dict[str, Any]:
+    if not force_refresh:
+        cached = jwks_cache.get(jwks_url)
+        if cached is not None:
+            return cached
+    resp = httpx.get(jwks_url, timeout=10.0)
+    resp.raise_for_status()
+    data = resp.json()
+    if not isinstance(data, dict) or not isinstance(data.get("keys"), list):
+        raise ValueError("Malformed JWKS document")
+    jwks_cache.set(jwks_url, data)
+    return data
+
+
+def verify_supabase_jwks_jwt(
+    token: str,
+    *,
+    jwks_url: str,
+    expected_issuer: str,
+    expected_audience: str = "authenticated",
+) -> dict[str, Any]:
+    """Verify an asymmetric Supabase JWT (ES256 / RS256) against JWKS."""
+    header = jwt.get_unverified_header(token)
+    alg = header.get("alg")
+    if alg not in SUPABASE_ASYMMETRIC_ALGS:
+        raise ValueError(f"Unsupported asymmetric JWT algorithm: {alg}")
+
+    kid = header.get("kid")
+    jwks = _fetch_jwks(jwks_url)
+    jwk_dict = _select_jwk(jwks["keys"], kid)
+    if jwk_dict is None:
+        # Handle key rotation once by refreshing JWKS cache.
+        jwks = _fetch_jwks(jwks_url, force_refresh=True)
+        jwk_dict = _select_jwk(jwks["keys"], kid)
+    if jwk_dict is None:
+        raise ValueError("No matching signing key found in JWKS")
+
+    signing_key = jwt.PyJWK.from_dict(jwk_dict).key
+    return jwt.decode(
+        token,
+        signing_key,
+        algorithms=list(SUPABASE_ASYMMETRIC_ALGS),
+        issuer=expected_issuer,
+        audience=expected_audience,
+        options={"require": ["exp", "sub", "iss", "aud"]},
+    )
+
+
+def _select_jwk(keys: list[dict[str, Any]], kid: str | None) -> dict[str, Any] | None:
+    if kid:
+        for k in keys:
+            if k.get("kid") == kid:
+                return k
+        return None
+    return keys[0] if len(keys) == 1 else None
+
+
 def hash_elder_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
@@ -188,9 +275,30 @@ def ensure_family_space(
 
 
 def _verify_supabase_token(token: str, settings: Settings) -> AuthenticatedUser:
-    # Fast local verification if SUPABASE_JWT_SECRET is provided.
-    if settings.supabase_jwt_secret:
-        expected_iss = f"{settings.supabase_url.rstrip('/')}/auth/v1" if settings.supabase_url else None
+    base_url = settings.supabase_url.rstrip("/") if settings.supabase_url else ""
+    expected_iss = f"{base_url}/auth/v1" if base_url else None
+
+    # 1. Preferred: asymmetric JWKS verification (ES256 / RS256 — modern Supabase signing keys).
+    try:
+        header = jwt.get_unverified_header(token)
+        alg = header.get("alg")
+    except jwt.PyJWTError as exc:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Malformed session token.") from exc
+
+    if alg in SUPABASE_ASYMMETRIC_ALGS and base_url and expected_iss:
+        try:
+            payload = verify_supabase_jwks_jwt(
+                token,
+                jwks_url=f"{base_url}/auth/v1/.well-known/jwks.json",
+                expected_issuer=expected_iss,
+                expected_audience="authenticated",
+            )
+            return AuthenticatedUser(user_id=str(payload["sub"]), email=payload.get("email"))
+        except (jwt.PyJWTError, ValueError, httpx.HTTPError):
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired Supabase session.")
+
+    # 2. Legacy symmetric HS256 verification (only when SUPABASE_JWT_SECRET is explicitly set).
+    if alg == "HS256" and settings.supabase_jwt_secret:
         try:
             payload = decode_hs256_jwt(
                 token,
@@ -202,10 +310,10 @@ def _verify_supabase_token(token: str, settings: Settings) -> AuthenticatedUser:
             if not sub:
                 raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid Supabase token.")
             return AuthenticatedUser(user_id=str(sub), email=payload.get("email"))
-        except ValueError:
-            pass
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired Supabase token.") from exc
 
-    # Fallback: authoritative server-side verification via Supabase Auth API.
+    # 3. Authoritative fallback: verify directly against Supabase Auth API.
     if not settings.supabase_configured:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -213,7 +321,7 @@ def _verify_supabase_token(token: str, settings: Settings) -> AuthenticatedUser:
         )
     try:
         resp = httpx.get(
-            f"{settings.supabase_url.rstrip('/')}/auth/v1/user",
+            f"{base_url}/auth/v1/user",
             headers={
                 "Authorization": f"Bearer {token}",
                 "apikey": settings.supabase_anon_key,
