@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import {
@@ -24,6 +25,8 @@ import { Avatar, Badge, Button, Card, EmptyState } from '../components/ui';
 export function DashboardPage() {
   const { user } = useAuth();
   const qc = useQueryClient();
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['dashboard'],
@@ -33,8 +36,16 @@ export function DashboardPage() {
   const completeReminder = useMutation({
     mutationFn: (id: string) => api.post(`/api/v1/reminders/${id}/complete`),
     onSuccess: () => {
+      setActionError(null);
+      setActionNotice('Marked as contacted. Reminder moved to next due date.');
       void qc.invalidateQueries({ queryKey: ['dashboard'] });
       void qc.invalidateQueries({ queryKey: ['reminders'] });
+    },
+    onError: (err) => {
+      setActionNotice(null);
+      setActionError(
+        err instanceof Error ? err.message : 'Could not update reminder. Please try again.'
+      );
     },
   });
 
@@ -100,6 +111,16 @@ export function DashboardPage() {
       </div>
 
       {/* Pending memories banner (gentle, non-guilt) */}
+      {actionError && (
+        <div role="alert" className="rounded-xl bg-clay-red-soft px-4 py-2.5 text-sm text-clay-red">
+          {actionError}
+        </div>
+      )}
+      {actionNotice && (
+        <div role="status" aria-live="polite" className="rounded-xl bg-tulsi-soft/80 px-4 py-2.5 text-sm text-tulsi">
+          {actionNotice}
+        </div>
+      )}
       {data.pending_memory_count > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-terracotta/25 bg-terracotta-soft/55 px-5 py-3.5">
           <div className="flex items-center gap-2.5 text-sm text-ink">

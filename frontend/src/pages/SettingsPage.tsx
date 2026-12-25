@@ -121,9 +121,14 @@ export function SettingsPage() {
                     <dt className="text-ink-muted">Elder Voice Playback</dt>
                     <dd className="font-mono text-ink">{voiceStatus.tts_model}</dd>
                   </div>
-                  <div className="flex justify-between">
-                    <dt className="text-ink-muted">Translation</dt>
-                    <dd className="font-mono text-ink">{voiceStatus.translate_model}</dd>
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-ink-muted">Translation (API ready)</dt>
+                    <dd className="text-right font-mono text-ink">
+                      {voiceStatus.translate_model}
+                      <span className="block font-sans text-[10px] text-ink-muted">
+                        UI coming soon
+                      </span>
+                    </dd>
                   </div>
                 </dl>
               )}

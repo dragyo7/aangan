@@ -90,7 +90,8 @@ _CODE_CONTEXT_PATTERN = re.compile(
 
 # Collapse dotted/hyphenated/spaced single-letter abbreviations (e.g., O.T.P -> OTP, P-A-N -> PAN)
 _ABBREV_COLLAPSE_PATTERN = re.compile(r"\b(?:[A-Za-z][.\-\s]){2,}[A-Za-z]\b")
-_BASE64_CANDIDATE_PATTERN = re.compile(r"(?<![A-Za-z0-9+/=])([A-Za-z0-9+/]{12,}={0,2})(?![A-Za-z0-9+/=])")
+_BASE64_CANDIDATE_PATTERN = re.compile(r"(?<![A-Za-z0-9+/=_-])([A-Za-z0-9+/=_-]{12,})(?![A-Za-z0-9+/=_-])")
+_HEX_CANDIDATE_PATTERN = re.compile(r"(?<![A-Za-z0-9])([0-9a-fA-F]{16,})(?![A-Za-z0-9])")
 
 _PROMPT_INJECTION_PATTERN = re.compile(
     r"("
@@ -131,20 +132,45 @@ def _matches_core_sensitive(norm_text: str) -> bool:
     return False
 
 
+def _decoded_text_is_sensitive(decoded_bytes: bytes) -> bool:
+    try:
+        decoded_text = decoded_bytes.decode("utf-8", errors="strict")
+    except Exception:
+        return False
+    if not decoded_text or not all(ch.isprintable() or ch.isspace() for ch in decoded_text):
+        return False
+    dec_norm = _normalize_for_inspection(decoded_text)
+    return _matches_core_sensitive(dec_norm) or _matches_core_sensitive(_collapse_obfuscation(dec_norm))
+
+
 def _contains_base64_secret(norm_text: str) -> bool:
+    # Standard and URL-safe base64 (single-pass, R-03).
     for match in _BASE64_CANDIDATE_PATTERN.finditer(norm_text):
         token = match.group(1)
-        if len(token) % 4 != 0:
+        if set(token) <= set("0123456789abcdefABCDEF"):
+            continue
+        padded = token + ("=" * ((4 - (len(token) % 4)) % 4))
+        for is_urlsafe in (False, True):
+            try:
+                raw = base64.urlsafe_b64decode(padded) if is_urlsafe else base64.b64decode(padded, validate=True)
+            except Exception:
+                continue
+            if _decoded_text_is_sensitive(raw):
+                return True
+    return False
+
+
+def _contains_hex_secret(norm_text: str) -> bool:
+    # Hex-encoded credential payloads (even length, printable UTF-8, single-pass, R-03).
+    for match in _HEX_CANDIDATE_PATTERN.finditer(norm_text):
+        token = match.group(1)
+        if len(token) % 2 != 0:
             continue
         try:
-            decoded_bytes = base64.b64decode(token, validate=True)
-            decoded_text = decoded_bytes.decode("utf-8", errors="strict")
-        except Exception:
+            raw = bytes.fromhex(token)
+        except ValueError:
             continue
-        if not decoded_text or not all(ch.isprintable() or ch.isspace() for ch in decoded_text):
-            continue
-        dec_norm = _normalize_for_inspection(decoded_text)
-        if _matches_core_sensitive(dec_norm) or _matches_core_sensitive(_collapse_obfuscation(dec_norm)):
+        if _decoded_text_is_sensitive(raw):
             return True
     return False
 
@@ -159,7 +185,7 @@ def contains_sensitive_data(text: str) -> bool:
     collapsed = _collapse_obfuscation(norm)
     if collapsed != norm and _matches_core_sensitive(collapsed):
         return True
-    if _contains_base64_secret(norm):
+    if _contains_base64_secret(norm) or _contains_hex_secret(norm):
         return True
     return False
 

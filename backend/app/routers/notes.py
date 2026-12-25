@@ -20,6 +20,7 @@ from app.routers.helpers import (
     load_kinship_graph,
     utcnow,
 )
+from app.security import rate_limiter
 from app.schemas import NoteCreateIn, NoteCreateResponseOut, NoteOut, ProposeMemoriesOut
 from app.services.reminders import ensure_utc
 
@@ -118,6 +119,7 @@ async def create_note(
     db: Annotated[Session, Depends(get_db)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> NoteCreateResponseOut:
+    rate_limiter.check(f"notes:create:{user.user_id}", limit=20, window_seconds=60)
     rel = get_owned_relative(db, user.user_id, body.relative_id)
     if body.source == "voice" and not body.recording_consent_given:
         raise HTTPException(
@@ -172,6 +174,7 @@ async def propose_memories_for_note(
     db: Annotated[Session, Depends(get_db)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> ProposeMemoriesOut:
+    rate_limiter.check(f"notes:propose:{user.user_id}", limit=10, window_seconds=60)
     note = (
         db.query(ConversationNote)
         .filter(ConversationNote.id == note_id, ConversationNote.owner_id == user.user_id)

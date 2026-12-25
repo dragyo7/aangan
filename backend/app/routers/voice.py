@@ -105,12 +105,13 @@ async def transcribe_voice_note(
             ),
         )
 
-    # SR-03: cap unverified-duration uploads (e.g., streaming WebM/FLAC/AAC/frag-MP4) at 2 MB.
-    _MAX_UNVERIFIED_BYTES = 2 * 1024 * 1024
+    # R-01: cap unverified-duration uploads (e.g., streaming WebM/FLAC/AAC/frag-MP4) at 1 MB
+    # (~2 min max at 64 kbps Opus; still 2x–8x headroom over typical 30s mobile clips).
+    _MAX_UNVERIFIED_BYTES = 1 * 1024 * 1024
     if not inspection.duration_verified and len(audio_bytes) > _MAX_UNVERIFIED_BYTES:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Could not verify duration for this large audio clip. Please record a shorter clip (<=30s) or upload WAV/M4A.",
+            detail="Could not verify duration for this large audio clip (>1 MB). Please record a shorter clip (<=30s) or upload WAV/M4A.",
         )
 
     provider = get_ai_provider(settings)

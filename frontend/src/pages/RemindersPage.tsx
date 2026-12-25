@@ -107,7 +107,7 @@ export function RemindersPage() {
         </Button>
       </div>
 
-      <div className="flex gap-2" role="group" aria-label="Filter reminders">
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Filter reminders">
         {(['all', 'due', 'paused'] as const).map((tab) => (
           <button
             key={tab}

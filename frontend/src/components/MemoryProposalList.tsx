@@ -37,7 +37,8 @@ export function MemoryProposalList({ proposals, onApprove, onReject, busyId }: M
         return (
           <div
             key={item.id}
-            className="rounded-xl border border-terracotta/25 bg-terracotta-soft/45 p-4"
+            aria-busy={isBusy || undefined}
+            className="rounded-xl border border-terracotta/25 bg-terracotta-soft/45 p-4 transition-all duration-200"
           >
             <div className="mb-2 flex flex-wrap items-center gap-2">
               <Badge tone="terracotta">

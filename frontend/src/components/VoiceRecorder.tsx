@@ -173,7 +173,11 @@ export function VoiceRecorder({
         </label>
 
         {recording ? (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-clay-red-soft px-2.5 py-1 text-xs font-medium text-clay-red">
+              <span className="aangan-record-dot h-2 w-2 rounded-full bg-clay-red" aria-hidden="true" />
+              Recording
+            </span>
             <Button variant="ghost" size="sm" onClick={() => stopRecording(true)}>
               Discard
             </Button>

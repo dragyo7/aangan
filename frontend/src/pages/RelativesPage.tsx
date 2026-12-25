@@ -58,7 +58,7 @@ export function RelativesPage() {
             Everyone in your private Aangan, with deterministic relationship labels.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Link to="/tree">
             <Button variant="outline">
               <Network className="h-4 w-4" />
@@ -108,10 +108,10 @@ export function RelativesPage() {
           action={!search ? <Button onClick={() => setDialogOpen(true)}>Add relative</Button> : undefined}
         />
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="aangan-stagger grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {filtered.map((rel) => (
             <Link key={rel.id} to={`/relatives/${rel.id}`}>
-              <Card className="flex h-full flex-col justify-between p-5 transition-all hover:border-tulsi/45 hover:shadow-[var(--shadow-lift)]">
+              <Card interactive className="flex h-full flex-col justify-between p-5">
                 <div>
                   <div className="flex items-start gap-3">
                     <Avatar name={rel.full_name} highlight={rel.is_self} />

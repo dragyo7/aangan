@@ -40,6 +40,7 @@ from app.schemas import (
 )
 from app.services.reminders import days_until_date, ensure_utc
 from app.services.timeline import build_relative_timeline
+from app.security import rate_limiter
 
 router = APIRouter(prefix="/relatives", tags=["Relatives"])
 
@@ -316,6 +317,7 @@ async def get_prep_card(
     db: Annotated[Session, Depends(get_db)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> PrepCardOut:
+    rate_limiter.check(f"relatives:prep:{user.user_id}", limit=30, window_seconds=60)
     rel = get_owned_relative(db, user.user_id, relative_id)
     people, edges, self_id = load_kinship_graph(db, user.user_id)
     rel_out = enrich_relative(db, user.user_id, rel, people, edges, self_id)

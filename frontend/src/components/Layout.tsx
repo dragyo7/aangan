@@ -1,4 +1,4 @@
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   Bell,
   Home,
@@ -22,6 +22,7 @@ const NAV_ITEMS = [
 export function Layout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const handleSignOut = async () => {
     await logout();
@@ -117,13 +118,15 @@ export function Layout() {
 
       {/* Main Content */}
       <main id="main-content" tabIndex={-1} className="mx-auto w-full min-w-0 max-w-6xl flex-1 overflow-x-clip px-4 pb-24 pt-6 focus:outline-none md:px-8 md:pb-12 md:pt-8">
-        <Outlet />
+        <div key={location.pathname} className="aangan-page">
+          <Outlet />
+        </div>
       </main>
 
       {/* Mobile Bottom Nav */}
       <nav
         aria-label="Mobile navigation"
-        className="fixed bottom-0 left-0 right-0 z-30 flex items-center justify-around border-t border-line bg-surface/95 px-2 py-1.5 backdrop-blur-sm md:hidden"
+        className="fixed bottom-0 left-0 right-0 z-30 flex items-center justify-between gap-1 border-t border-line bg-surface/95 px-1.5 py-1.5 backdrop-blur-sm md:hidden"
       >
         {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
           <NavLink
@@ -132,13 +135,13 @@ export function Layout() {
             end={to === '/'}
             className={({ isActive }) =>
               cn(
-                'flex min-h-[44px] min-w-[60px] flex-col items-center justify-center gap-0.5 rounded-xl px-2 py-1.5 text-[11px] font-medium transition-colors',
-                isActive ? 'bg-tulsi-soft text-tulsi' : 'text-ink-muted'
+                'flex min-h-[44px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 text-[10px] font-medium transition-colors sm:text-[11px]',
+                isActive ? 'bg-tulsi-soft text-tulsi' : 'text-ink-muted hover:text-ink'
               )
             }
           >
-            <Icon className="h-4 w-4" />
-            {label}
+            <Icon className="h-4 w-4 shrink-0" />
+            <span className="truncate">{label}</span>
           </NavLink>
         ))}
       </nav>

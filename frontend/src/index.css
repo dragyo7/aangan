@@ -23,6 +23,81 @@
 
   --shadow-soft: 0 2px 12px rgba(31, 36, 32, 0.045), 0 1px 2px rgba(31, 36, 32, 0.03);
   --shadow-lift: 0 8px 24px rgba(31, 36, 32, 0.07), 0 2px 6px rgba(31, 36, 32, 0.04);
+  --ease-aangan: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes aanganFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes aanganOverlayIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes aanganDialogIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% + 8px)) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes aanganRecordPulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.82);
+  }
+}
+
+.aangan-page {
+  animation: aanganFadeUp 220ms var(--ease-aangan) both;
+}
+
+.aangan-stagger > * {
+  animation: aanganFadeUp 220ms var(--ease-aangan) both;
+}
+.aangan-stagger > *:nth-child(2) { animation-delay: 35ms; }
+.aangan-stagger > *:nth-child(3) { animation-delay: 70ms; }
+.aangan-stagger > *:nth-child(4) { animation-delay: 105ms; }
+.aangan-stagger > *:nth-child(5) { animation-delay: 140ms; }
+.aangan-stagger > *:nth-child(n+6) { animation-delay: 165ms; }
+
+.aangan-card-interactive {
+  transition: transform 180ms var(--ease-aangan), box-shadow 180ms var(--ease-aangan), border-color 180ms var(--ease-aangan);
+}
+.aangan-card-interactive:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-lift);
+  border-color: color-mix(in srgb, var(--color-tulsi) 40%, transparent);
+}
+.aangan-card-interactive:active {
+  transform: translateY(0);
+}
+
+.aangan-dialog-overlay[data-state="open"] {
+  animation: aanganOverlayIn 160ms var(--ease-aangan) both;
+}
+.aangan-dialog-content[data-state="open"] {
+  animation: aanganDialogIn 210ms var(--ease-aangan) both;
+}
+
+.aangan-record-dot {
+  animation: aanganRecordPulse 1.15s ease-in-out infinite;
 }
 
 :root {

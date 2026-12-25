@@ -185,12 +185,12 @@ export function ElderViewPage() {
             type="button"
             onClick={handleListen}
             aria-pressed={playing}
-            className="mt-7 flex min-h-[64px] w-full cursor-pointer items-center justify-center gap-3 rounded-2xl bg-[#2f5a45] px-6 py-4 text-xl font-semibold text-white transition-colors hover:bg-[#244736]"
+            className="mt-7 flex min-h-[64px] w-full cursor-pointer items-center justify-center gap-3 rounded-2xl bg-[#2f5a45] px-6 py-4 text-xl font-semibold text-white transition-all duration-150 hover:bg-[#244736] active:scale-[0.99]"
           >
             {playing ? <Square className="h-6 w-6 fill-current" /> : <Volume2 className="h-7 w-7" />}
             {playing ? 'Stop listening' : 'Listen to this message'}
           </button>
-          {playNote && <p className="mt-3 text-center text-base text-[#434c44]">{playNote}</p>}
+          {playNote && <p role="status" aria-live="polite" className="mt-3 text-center text-base text-[#434c44]">{playNote}</p>}
         </section>
 
         {/* Reply section */}
@@ -223,7 +223,7 @@ export function ElderViewPage() {
               type="button"
               disabled={sending}
               onClick={() => sendReply('doing_well')}
-              className="flex min-h-[64px] w-full cursor-pointer items-center justify-center gap-3 rounded-2xl border-2 border-[#2f5a45] bg-[#e6efe9] px-5 py-4 text-xl font-semibold text-[#1f3d2e] hover:bg-[#d8e7de]"
+              className="flex min-h-[64px] w-full cursor-pointer items-center justify-center gap-3 rounded-2xl border-2 border-[#2f5a45] bg-[#e6efe9] px-5 py-4 text-xl font-semibold text-[#1f3d2e] transition-all duration-150 hover:bg-[#d8e7de] active:scale-[0.99] disabled:opacity-60"
             >
               <Smile className="h-7 w-7" />
               I am doing well
@@ -233,7 +233,7 @@ export function ElderViewPage() {
               type="button"
               disabled={sending}
               onClick={() => sendReply('call_me')}
-              className="flex min-h-[64px] w-full cursor-pointer items-center justify-center gap-3 rounded-2xl border-2 border-[#a6522c] bg-[#f6e9e1] px-5 py-4 text-xl font-semibold text-[#7d3b1d] hover:bg-[#eedbd0]"
+              className="flex min-h-[64px] w-full cursor-pointer items-center justify-center gap-3 rounded-2xl border-2 border-[#a6522c] bg-[#f6e9e1] px-5 py-4 text-xl font-semibold text-[#7d3b1d] transition-all duration-150 hover:bg-[#eedbd0] active:scale-[0.99] disabled:opacity-60"
             >
               <PhoneCall className="h-7 w-7" />
               Please call me
@@ -243,7 +243,7 @@ export function ElderViewPage() {
               type="button"
               disabled={sending}
               onClick={() => sendReply('thinking_of_you')}
-              className="flex min-h-[64px] w-full cursor-pointer items-center justify-center gap-3 rounded-2xl border-2 border-[#cfc6b6] bg-[#faf7f1] px-5 py-4 text-xl font-semibold text-[#1f2420] hover:bg-[#f3ede2]"
+              className="flex min-h-[64px] w-full cursor-pointer items-center justify-center gap-3 rounded-2xl border-2 border-[#cfc6b6] bg-[#faf7f1] px-5 py-4 text-xl font-semibold text-[#1f2420] transition-all duration-150 hover:bg-[#f3ede2] active:scale-[0.99] disabled:opacity-60"
             >
               <Heart className="h-7 w-7 text-[#a6522c]" />
               Thinking of you too
