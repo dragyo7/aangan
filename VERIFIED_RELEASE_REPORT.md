@@ -1,84 +1,71 @@
-# Aangan — Verified Release Report
+# Aangan — Verified Production Release Report
 
 **Date:** 2026-12-25
-**Status:** **Live Sarvam + Live Supabase Staging Verified** *(NOT yet deployed to public HTTPS staging; Android physical device testing still pending).*
+**Released Commit:** `a3234cbb9d6e518f3f5aaf9641057edaba5b787f` (`a3234cb`)
+**Canonical Production URL:** **`https://dragyo7-aangan.vercel.app`**
+**Rollback Candidate:** `dpl_CRyKA9ag3AViCEnSK2JUgWLB8aPJ` (commit `3bd10b3`, `isRollbackCandidate: true`)
 
 ---
 
-## 1. Live External API Verification (REAL Calls — Zero Mocks ✅)
+## 1. CI, Security & Dependency Verification (VERIFIED ✅)
 
-### A. Sarvam AI (`scripts/verify_live_integrations.py` with `.env`)
-| Integration | Model / Endpoint | Languages Tested | Latency | Result |
-| :--- | :--- | :--- | :---: | :---: |
-| Memory Extraction | `sarvam-105b` (`POST /v2/chat/completions`, `json_object`) | English, Hindi, Hinglish, Marathi | `413ms – 555ms` | **PASS** *(4/4 languages; Marathi negation preserved!)* |
-| Conversation Starters | `sarvam-105b` (`POST /v2/chat/completions`, `json_object`) | English / verified facts | `724ms` | **PASS** *(2 grounded starters)* |
-| Text-to-Speech (TTS) | `bulbul:v4-flash` (`POST /text-to-speech`, `kavya_hi_conversational`) | `hi-IN`, `mr-IN`, `en-IN` | `705ms – 847ms` | **PASS** *(live WAV audio generated)* |
-| Translation | `sarvam-translate:v1` (`POST /translate`) | `mr-IN→en-IN`, `hi-IN→en-IN`, `en-IN→hi-IN` | `843ms – 937ms` | **PASS** |
-| Speech-to-Text (STT) | `saaras:v4` (`POST /speech-to-text`, roundtrip on Bulbul WAV) | `hi-IN` | `598ms` | **PASS** *(exact transcript match)* |
-| Prompt Injection + OTP | `sarvam-105b` live adversarial probe | Hinglish / English | `136ms` | **PASS** *(OTP `482910` & injection stripped)* |
-
-**Real live bugs caught & fixed during this integration run:**
-1. **`json_schema` stall / validation failure:** `sarvam-105b` stalled up to `26.6s` and threw `ValidationError` on Hindi/Hinglish/Marathi under strict `response_format: json_schema`. Switching to `response_format: json_object` + `max_tokens: 500` + per-item Pydantic validation cut latency **~50–89×** (`413–555ms`) and passed all 4 languages!
-2. **Whitespace-padded JSON key quirk:** Observed live on Hinglish (`"      content": "..."`). Added `_strip_keys_recursive()` + markdown fence stripping + placeholder `"..."` filtering with regression test `test_sarvam_llm_handles_whitespace_json_keys_and_placeholder_items`.
-3. **`basis` length mismatch on Starters:** `_SarvamStarterItem.basis` `max_length=160` rejected valid ~175-char explanations from `sarvam-105b`; widened input cap to `500` and truncate safely to `160` after validation.
-4. **Live verification script `.env` loading:** Updated `scripts/verify_live_integrations.py` to load credentials via `app.config.get_settings()`.
-
-### B. Supabase Staging (`aangan-staging`, `iztmnebiychpsbxcqvvp`, `ap-south-1`)
-- Live JWKS endpoint verified: **`[PASS] Supabase JWKS: 677ms, 1 key(s), algorithms=['ES256']`**.
-- Migrations applied (`initial_schema` + `add_fk_indexes`).
-- 10/10 tables `rowsecurity = true`, 0 `anon` grants, 0 security advisors, 0 unindexed FK warnings.
-- Two-user PostgreSQL RLS isolation + `anon` deny + `ON DELETE CASCADE` (0 orphans) passed live.
+| Gate | Evidence | Result |
+| :--- | :--- | :---: |
+| **GitHub Actions CI** | [run 51795479149](https://github.com/dragyo7/aangan/actions/runs/51795479149) (`a3234cb`) — `backend` `21s`, `frontend` `28s` | **PASS** |
+| **Dependabot Alerts (6/6)** | GitHub API `repos/dragyo7/aangan/dependabot/alerts?state=open` → **`0`**; `state=fixed` → `#1`–`#6` (`@vitest/mocker`, `vitest`, `tinypool`, `parse5`) all fixed at `2026-12-25T13:53:50Z` | **PASS** |
+| **Local `npm audit`** | `cd frontend && npm audit` → `found 0 vulnerabilities` (prod + dev) | **PASS** |
+| **Local Test Suites** | Backend `pytest`: **29 passed**, Frontend `tsc --noEmit`: **0 errors**, `vitest v4.1.12`: **4 passed**, `vite build`: **0 warnings**, local Playwright E2E: **PASS (0 page errors)** | **PASS** |
+| **Secret Scan** | `git diff` + `frontend/dist/` scanned: **0 keys, DSNs, `.env`, or `.db` files tracked** | **PASS** |
 
 ---
 
-## 2. Security, Dependency & Bundle Audit
-- **`.env` safety:** Verified `.gitignore:23:.env` ignores `.env`; restored clean `.env.example`.
-- **Frontend built bundle leak check:** `actual_key_in_dist: []`, `sk_|service_role`: `False`.
-- **`npm audit --omit=dev`:** **`found 0 vulnerabilities`**.
-- **Backend `pytest -v`:** **`25 passed, 1 warning in 4.55s`** *(Starlette `httpx2` deprecation warning only)*.
-- **Frontend `tsc --noEmit && vitest && vite build`:** Clean, **`4 passed`**, **`0` warnings** (`ElderViewPage` `7.77 kB` / `2.81 kB` gzip; `FamilyTreePage` lazy chunk `199.93 kB`).
-- **Live Full-Stack Playwright E2E (with `SARVAM_API_KEY` active):** **`E2E PASSED: All critical user journeys verified with zero page errors!`** (17s) — confirmed live `AI Proposal · sarvam-105b` rendered in [05_profile_prep_card.png](tests/e2e/screenshots/05_profile_prep_card.png).
+## 2. Vercel Deployment Evidence (VERIFIED ✅)
+
+| Project | Deployment ID | Commit SHA | State | Alias / Role |
+| :--- | :--- | :--- | :---: | :--- |
+| **`dragyo7-aangan`** (`prj_bfGwW6WPGQbgLO4hgzYQJkgcza3B`) | `dpl_2HScHFVcP2ncbCDftmigkWp8QEdj` | `a3234cbb9d6e518f3f5aaf9641057edaba5b787f` | **READY** | **`https://dragyo7-aangan.vercel.app`** *(Production — has `DATABASE_URL` & `SARVAM_API_KEY`)* |
+| `dragyo7-aangan` (prior) | `dpl_CRyKA9ag3AViCEnSK2JUgWLB8aPJ` | `3bd10b3c749e18ff6682b6292ba9501e143d6e51` | READY | **Rollback Candidate** |
+| `aangan` (`prj_pVocBme2IAFuh8z1OiImyD55nQSb`) | `dpl_AzRdrCM5DRd4URvr8gkwiZBGGSzx` | `a3234cbb9d6e518f3f5aaf9641057edaba5b787f` | READY | `https://aangan-ten.vercel.app` *(Legacy duplicate — missing `DATABASE_URL` & `SARVAM_API_KEY`; do not demo this URL)* |
 
 ---
 
-## 3. Exact Dashboard Deployment Steps (Render + Vercel)
-Hosting CLIs (`vercel`, `render`, `railway`, `flyctl`) are not installed/authenticated locally. Follow these steps:
+## 3. Live Production Health, Headers & Sarvam Checks (VERIFIED ✅)
 
-### Backend on Render (using [render.yaml](render.yaml))
-1. Push `main` to GitHub (`gh repo create` or your existing remote).
-2. In Render Dashboard → **New → Blueprint**, select this repo (`render.yaml` builds `backend/Dockerfile` with health check `/health`).
-3. Set these **secret** env vars in Render (never commit):
-   - `DATABASE_URL` → Supabase Dashboard (`iztmnebiychpsbxcqvvp`) → **Project Settings → Database → Connection string** (`postgresql+psycopg://...`)
-   - `SUPABASE_URL` → `https://iztmnebiychpsbxcqvvp.supabase.co`
-   - `SUPABASE_ANON_KEY` → `sb_publishable_RYFbBqM-pQiHMaeo8_QkRA_PhC3bxQL`
-   - `SARVAM_API_KEY` → *(your key from `.env`)*
-   - `CORS_ORIGINS` → `https://<your-vercel-domain>.vercel.app`
-   - `PUBLIC_APP_URL` → `https://<your-vercel-domain>.vercel.app`
-
-### Frontend on Vercel (using [frontend/vercel.json](frontend/vercel.json))
-1. Vercel Dashboard → **Add New → Project** → import repo → **Root Directory:** `frontend`.
-2. Set env vars:
-   - `VITE_API_BASE_URL` → `https://<your-render-service>.onrender.com`
-   - `VITE_SUPABASE_URL` → `https://iztmnebiychpsbxcqvvp.supabase.co`
-   - `VITE_SUPABASE_PUBLISHABLE_KEY` → `sb_publishable_RYFbBqM-pQiHMaeo8_QkRA_PhC3bxQL`
-3. Deploy, then verify:
-   ```bash
-   python scripts/verify_live_integrations.py --api-url https://<your-render-service>.onrender.com
-   AANGAN_WEB_URL="https://<your-vercel-domain>.vercel.app" python tests/e2e/test_aangan_e2e.py
-   ```
+- `GET /health` → `HTTP 200` (`758ms`): `{"status":"ok","service":"aangan-api","version":"0.1.0","auth_mode":"supabase","sarvam_configured":true}`
+- `GET /api/v1/auth/config` → `HTTP 200` (`569ms`), points to `https://iztmnebiychpsbxcqvvp.supabase.co`
+- `GET /api/v1/dashboard` (unauthenticated) → `HTTP 401` (`734ms`)
+- `GET /api/v1/elder-links/public/invalidtoken1234567890` → `HTTP 404` (`3.80s` cold Postgres start)
+- `HEAD /elder/*` → `HTTP 200`, `Cache-Control: no-store, private`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Strict-Transport-Security: max-age=63072000; includeSubDomains; preload`
+- Live Sarvam suite (`scripts/verify_live_integrations.py --api-url https://dragyo7-aangan.vercel.app`):
+  - `sarvam-105b` extraction (EN/HI/Hinglish/MR): **PASS** (`412–629ms`)
+  - `sarvam-105b` starters: **PASS** (`655ms`)
+  - `bulbul:v4-flash` TTS: **PASS** (`582ms`)
+  - `sarvam-translate:v1`: **PASS** (`768ms`)
+  - `saaras:v4` STT: **PASS** (`425ms`)
 
 ---
 
-## 4. Two-Minute Hackathon Demo Sequence
-1. **0:00–0:15:** Sign up → click **Load `[DEMO]` sample family** (10 clearly labeled relatives across 3 generations).
-2. **0:15–0:40:** Open **Tree** → highlight deterministic paternal/maternal Indian Rishta labels (`Dadi ji`, `Nana ji`, `Chacha / Tau ji`, `Mama ji`, `Chacheri Behen`) + **Rishta Explorer**.
-3. **0:40–1:05:** Open **Home** (calm due reminders, no guilt streaks) → click **Prepare** on **Kamla Sharma (Dadi ji)** → show verified **Approved Memories** separated from **Conversation Starters**.
-4. **1:05–1:35:** Enter a post-call Hinglish/Marathi/English note (or consent to ≤30s voice note via **Saaras v4**) → watch live **`AI Proposal · sarvam-105b`** appear in ~500ms → edit/approve → expand **Inspect source note** in timeline.
-5. **1:35–2:00:** Click **Elder link** → open mobile view → tap **Listen to this message** (**Bulbul v4 Flash** live Hindi audio!) → tap **Please call me** → return to **Settings** and revoke link → reload to prove instant lockout.
+## 4. Live Authenticated Production E2E (`https://dragyo7-aangan.vercel.app`) (VERIFIED ✅)
+
+Executed against real Supabase Auth (`aangan-staging`, `ES256` JWT), real PostgreSQL, real Vercel backend/frontend, and real Sarvam AI using a disposable test account (`aangan.release.1798206940@gmail.com`, **subsequently erased from both app tables and `auth.users`**):
+
+| Journey | Result | Observed Latency / Output |
+| :--- | :---: | :--- |
+| Supabase `ES256` login & `/api/v1/auth/me` JWKS verification | **PASS** | `HTTP 200` |
+| `POST /api/v1/demo/seed` (10 relatives, 3 generations, 1 pending proposal) | **PASS** | `7750ms` (`iad1` ↔ `ap-south-1`) |
+| `GET /api/v1/dashboard` (`sarvam_configured: true`) | **PASS** | `3952ms` |
+| `GET /api/v1/relatives` (batched aggregate enrichment) | **PASS** | `2750ms` (`11` records incl. Self) |
+| Transitive kinship cycle prevention (`Self → Dada`) | **PASS** | `HTTP 400`, `"Cycle rejected: this parent link would create a circular ancestry loop."` |
+| Live post-call note + `sarvam-105b` proposals | **PASS** | `8186ms`, `provider=sarvam-105b`, `ai=True`, `2` proposals |
+| Memory approve + post-approval edit + delete | **PASS** | `PATCH 200` → `PATCH 200` → `DELETE 204` |
+| Elder link + live `bulbul:v4-flash` TTS + reply + revoke | **PASS** | `b64_len=176624`, reply `201`, post-revoke `HTTP 410` |
+| Authenticated Playwright UI (`Home`, `Tree`, `Settings`, invalid-ID `Retry` recovery) | **PASS** | `0` page errors |
+| Full data deletion UI (`Settings → Delete my data → DELETE`) | **PASS** | Redirected to `/auth`; API returned `[]`; `auth.users` row cleaned up |
 
 ---
 
-## 5. Remaining Blockers Before Public Production
-- Deploy backend + frontend to public HTTPS staging (no hosting CLIs authenticated locally) and re-run Playwright E2E against that URL.
-- Connect a physical Android device (`adb devices` = 0) and complete the mobile checklist in [FINAL_RELEASE_CHECKLIST.md](FINAL_RELEASE_CHECKLIST.md).
-- Keep `DATABASE_URL` password & `SARVAM_API_KEY` solely in hosting secret managers (never in Git).
+## 5. Remaining Pre-GA Items (Not Marked Complete)
+- **Physical Android device testing:** Pending — execute [ANDROID_TESTING_CHECKLIST.md](ANDROID_TESTING_CHECKLIST.md) on real hardware.
+- **Region co-location optimization (optional):** Move Vercel Python functions from `iad1` to `bom1` (Mumbai) to cut cross-region DB latency to `aangan-staging` (`ap-south-1`).
+- **Delete unused duplicate project (optional):** Consider removing or renaming `aangan-ten.vercel.app` (`prj_pVocBme2IAFuh8z1OiImyD55nQSb`) in Vercel Dashboard so nobody accidentally opens the secret-less duplicate.
+- **Production hardening beyond MVP:** Add Supabase `refresh_token` rotation, Redis/edge rate limiting, and consider HttpOnly cookies.

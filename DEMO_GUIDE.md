@@ -8,11 +8,11 @@
 ## Pre-Flight Checklist (5 Minutes Before Presenting)
 
 1. Open **two tabs** in a clean browser profile (zoom 100%, notifications muted):
-   - **Tab A:** Main Aangan web app (`https://aangan-ten.vercel.app` or local `http://127.0.0.1:5173`)
+   - **Tab A:** Main Aangan web app (`https://dragyo7-aangan.vercel.app` or local `http://127.0.0.1:5173`)
    - **Tab B:** DevTools mobile viewport (`390×844` or `430×844`) ready to paste the Elder Link URL
 2. Quick health probe:
    ```bash
-   curl -s https://aangan-ten.vercel.app/health
+   curl -s https://dragyo7-aangan.vercel.app/health
    ```
    Confirm `"status": "ok"`. Note whether `"sarvam_configured"` is `true` (live Sarvam models) or `false` (transparent offline fallbacks — **still 100% demo-ready!**).
 3. Test microphone permission **only** if demoing live `saaras:v4` STT; otherwise use a typed Hinglish/English post-call note for zero-hiccup pacing.

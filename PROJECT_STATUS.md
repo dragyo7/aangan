@@ -1,31 +1,41 @@
 # Aangan — Project Status
 
-**Last Updated:** 2026-12-25 (Final Release-Quality Phase on top of `3bd10b3`)
-**Status:** **Release-Ready Staging MVP (Hackathon Demo Ready)** — *all code audits, 6 Dependabot dev alerts, backend/frontend tests, bundle optimization, and security hardening complete; physical Android device check and Supabase Auth token-refresh remain documented post-hackathon items.*
+**Last Updated:** 2026-12-25 (Production Release Verified on commit `a3234cb`)
+**Status:** **Production-Deployed & End-to-End Verified Hackathon Release** *(only physical Android hardware QA remains pending).*
 
-## Verified Gates Summary
-- **Backend tests (`pytest -v`):** **29 passed**, 1 Starlette deprecation warning (`httpx2`).
-- **Frontend typecheck (`tsc --noEmit`):** **0 errors**.
-- **Frontend unit tests (`vitest v4.1.12`):** **4 passed**.
-- **Frontend production build (`vite v6.4.6`):** **0 warnings** (`index.js` `401.18 kB` / `127.75 kB` gzip; lazy `FamilyTreePage` `200.47 kB` / `65.36 kB` gzip; lazy `ElderViewPage` `8.38 kB` / `3.01 kB` gzip).
-- **Dependency audit (`npm audit`):** **`found 0 vulnerabilities`** across **all** production & dev dependencies (all 6 GitHub Dependabot alerts resolved via `vitest@^4.1.12` + `jsdom@^29.1.1`).
-- **Supabase Staging (`aangan-staging`, `iztmnebiychpsbxcqvvp`, `ap-south-1`):** 10/10 tables `rowsecurity = true`, 0 `anon` grants, 0 security advisors, 0 FK index warnings, live `ES256` JWKS verified.
-- **Public Staging URL:** `https://aangan-ten.vercel.app` (Vercel Services unified deploy; verify `/health` shows `"sarvam_configured": true` after adding secrets in Vercel Dashboard).
-- **Sarvam AI (live verified via `.env`):** `sarvam-105b` (`413–724ms`), `bulbul:v4-flash` (`705–847ms`), `sarvam-translate:v1` (`843–937ms`), `saaras:v4` (`598ms`).
+## Production Release Coordinates
+- **GitHub Repository:** `https://github.com/dragyo7/aangan` (`main`)
+- **Released Commit:** `a3234cbb9d6e518f3f5aaf9641057edaba5b787f` (`a3234cb`)
+- **GitHub Actions CI:** [run 51795479149](https://github.com/dragyo7/aangan/actions/runs/51795479149) — `backend` (`21s`) ✅, `frontend` (`28s`) ✅
+- **Dependabot Alerts:** **`0` open** (all 6 alerts `#1`–`#6` verified `state: "fixed"` on GitHub)
+- **Active Production URL:** **`https://dragyo7-aangan.vercel.app`** (`prj_bfGwW6WPGQbgLO4hgzYQJkgcza3B`, deployment `dpl_2HScHFVcP2ncbCDftmigkWp8QEdj`, `READY` on `a3234cb`)
+- **Rollback Deployment:** `dpl_CRyKA9ag3AViCEnSK2JUgWLB8aPJ` (commit `3bd10b3`, marked `isRollbackCandidate: true`)
+- **Duplicate/Legacy Vercel Project:** `aangan-ten.vercel.app` (`prj_pVocBme2IAFuh8z1OiImyD55nQSb`) deploys `a3234cb` too, **but intentionally lacks `DATABASE_URL` and `SARVAM_API_KEY` — use `https://dragyo7-aangan.vercel.app` as the canonical URL.**
+- **Supabase Backend:** `aangan-staging` (`iztmnebiychpsbxcqvvp`, `ap-south-1`, `ACTIVE_HEALTHY`, 10/10 tables RLS, `ES256` JWKS)
 
-## Final-Phase Enhancements Completed
-- Self-service full data deletion (`DELETE /api/v1/auth/me` + **Settings → Delete my data** confirmation dialog).
-- Transitive BFS cycle rejection on parent edges (`POST /api/v1/relationships`).
-- Per-user rate limiting on authenticated Sarvam voice endpoints (`/transcribe`, `/synthesize`, `/translate`).
-- Eliminated N+1 queries in `/relatives`, `/dashboard`, `/memories`, `/notes`, and `/prep-card` via batch aggregate helpers.
-- Serverless Postgres `NullPool` on Vercel (`VERCEL` env var).
-- UI/a11y/error recovery: Retry buttons on all fetch failures, skip-to-content link, `min-h-[44px]` mobile nav targets, `aria-expanded` / `aria-pressed` / `aria-live`, local-time `datetime-local` defaults, `confidence_note` warnings on memory proposals, inline edit/delete for approved memories, delete for important dates, elder audio stop button, and separated elder `loadError` vs `replyError`.
-- Enhanced synthetic `[DEMO]` seed with 1 sample pending memory proposal and UTC-consistent dates.
-- Created [DEMO_GUIDE.md](DEMO_GUIDE.md) with 2-minute script and failure backup plan.
+## Live Production Verification Summary (`https://dragyo7-aangan.vercel.app`)
+- `/health` → `200`, `auth_mode: "supabase"`, `sarvam_configured: true`
+- Security headers → `HSTS`, `nosniff`, `DENY`, `no-referrer` + `no-store, private` on `/elder/*`
+- Authenticated full E2E (disposable Supabase user, deleted afterward with `0` leftover rows):
+  - Supabase `ES256` login + `/auth/me` JWKS verification: **PASS**
+  - `[DEMO]` seed (10 relatives, 3 generations, 1 pending proposal): **PASS**
+  - Batched `/dashboard` & `/relatives`: **PASS**
+  - Transitive parent cycle rejected (`400`, `"Cycle rejected"`): **PASS**
+  - Live `sarvam-105b` memory extraction (EN/HI/Hinglish/MR + starters), `bulbul:v4-flash` TTS, `sarvam-translate:v1`, `saaras:v4` STT: **PASS**
+  - Memory approve + post-approval edit + delete: **PASS**
+  - Elder link + live Bulbul TTS + reply + revoke → `HTTP 410`: **PASS**
+  - Authenticated Playwright UI + error recovery `Retry` card + **Delete my data** UI (`DELETE /api/v1/auth/me`): **PASS** (`0` page errors)
+
+## Known Limitations
+- **Cross-region latency:** Vercel serverless region (`iad1`) calls Supabase Postgres (`ap-south-1`), causing `2.7s–8.2s` latency on multi-query/AI endpoints (`demo/seed` `7.75s`, `notes`+AI `8.19s`). Co-locating Vercel functions in `bom1` (Mumbai) would reduce DB latency substantially post-hackathon.
+- **Physical Android testing:** Not yet executed (`adb` device unavailable). See [ANDROID_TESTING_CHECKLIST.md](ANDROID_TESTING_CHECKLIST.md).
+- **Supabase Auth token refresh:** No automatic `refresh_token` rotation yet; users sign in again after token expiry.
+- **In-memory rate limiter:** Resets per serverless cold start; add Redis/edge limits before high-traffic scaling.
+- **Token storage:** SPA stores bearer token in `localStorage` (mitigated by `queryClient.clear()` + strict headers).
+- **Email deletion boundary:** `DELETE /api/v1/auth/me` deletes all Aangan family rows in PostgreSQL; in `supabase` mode, removing the `auth.users` login identity itself remains an admin/provider step.
 
 ## Key Documentation
-- [README.md](README.md) · [DEMO_GUIDE.md](DEMO_GUIDE.md)
-- [STAGING_DEPLOYMENT.md](STAGING_DEPLOYMENT.md) · [VERIFIED_RELEASE_REPORT.md](VERIFIED_RELEASE_REPORT.md)
-- [FINAL_RELEASE_CHECKLIST.md](FINAL_RELEASE_CHECKLIST.md)
+- [VERIFIED_RELEASE_REPORT.md](VERIFIED_RELEASE_REPORT.md) · [DEMO_GUIDE.md](DEMO_GUIDE.md) · [ANDROID_TESTING_CHECKLIST.md](ANDROID_TESTING_CHECKLIST.md)
+- [README.md](README.md) · [STAGING_DEPLOYMENT.md](STAGING_DEPLOYMENT.md)
 - [AUDIT_REPORT.md](AUDIT_REPORT.md) · [SECURITY_AUDIT.md](SECURITY_AUDIT.md)
-- [RUST_MIGRATION_PLAN.md](RUST_MIGRATION_PLAN.md)
+- [FINAL_RELEASE_CHECKLIST.md](FINAL_RELEASE_CHECKLIST.md) · [RUST_MIGRATION_PLAN.md](RUST_MIGRATION_PLAN.md)
