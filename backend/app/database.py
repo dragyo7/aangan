@@ -14,6 +14,12 @@ class Base(DeclarativeBase):
 
 
 def _build_engine(database_url: str) -> Engine:
+    # Normalize Supabase / Heroku Postgres URI schemes for SQLAlchemy + psycopg v3.
+    if database_url.startswith("postgres://"):
+        database_url = "postgresql+psycopg://" + database_url[len("postgres://"):]
+    elif database_url.startswith("postgresql://") and "+psycopg" not in database_url:
+        database_url = "postgresql+psycopg://" + database_url[len("postgresql://"):]
+
     connect_args: dict[str, object] = {}
     if database_url.startswith("sqlite"):
         if ":///" in database_url and ":memory:" not in database_url:
