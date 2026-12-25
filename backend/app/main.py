@@ -56,8 +56,8 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(Exception)
     async def safe_exception_handler(request: Request, exc: Exception):  # type: ignore[no-untyped-def]
-        # Log type/message server-side for diagnosis; never leak tracebacks or secrets to clients.
-        logger.error("Unhandled %s on %s %s: %s", type(exc).__name__, request.method, request.url.path, str(exc)[:300])
+        # Log only exception type/route server-side; never log raw messages that may contain DSNs or secrets.
+        logger.error("Unhandled %s on %s %s", type(exc).__name__, request.method, request.url.path)
         return JSONResponse(
             status_code=500,
             content={"detail": "Something went wrong on our side. Please try again."},

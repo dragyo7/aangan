@@ -267,3 +267,27 @@ def test_reminder_month_end_leap_year_and_flags():
 
     # Paused reminders are never due/overdue
     assert compute_reminder_flags(jan31_2024, is_paused=True, now=jan31_2025) == (False, False)
+
+
+# ── Safe Error Logging ───────────────────────────────────────────────────────
+def test_exception_handler_does_not_log_or_return_secret_message(caplog):
+    import logging
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from app.main import create_app
+
+    app: FastAPI = create_app()
+    fake_secret = "super-secret-dsn-password-12345"
+
+    @app.get("/_test/boom")
+    def _boom():
+        raise RuntimeError(f"failed to resolve host '{fake_secret}@pooler.example.com'")
+
+    client = TestClient(app, raise_server_exceptions=False)
+    with caplog.at_level(logging.ERROR, logger="aangan.api"):
+        resp = client.get("/_test/boom")
+
+    assert resp.status_code == 500
+    assert fake_secret not in resp.text
+    assert fake_secret not in caplog.text
+    assert "RuntimeError" in caplog.text

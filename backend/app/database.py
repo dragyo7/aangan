@@ -32,6 +32,11 @@ def _build_engine(database_url: str) -> Engine:
                     # Read-only serverless filesystem fallback until DATABASE_URL (Postgres) is configured.
                     database_url = "sqlite:////tmp/aangan.db"
         connect_args["check_same_thread"] = False
+    elif database_url.startswith("postgresql+psycopg://"):
+        # Safe for Supabase Transaction Pooler (:6543) and serverless environments.
+        connect_args["prepare_threshold"] = None
+        if "supabase." in database_url and "sslmode=" not in database_url:
+            connect_args["sslmode"] = "require"
 
     engine = create_engine(
         database_url,

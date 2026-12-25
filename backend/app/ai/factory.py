@@ -10,7 +10,7 @@ def get_ai_provider(settings: Settings | None = None) -> AIProvider:
     cfg = settings or get_settings()
     if cfg.sarvam_configured:
         return SarvamAIProvider(
-            api_key=cfg.sarvam_api_key,
+            api_key=cfg.sarvam_api_key.strip(),
             base_url=cfg.sarvam_base_url,
             stt_model=cfg.sarvam_stt_model,
             llm_model=cfg.sarvam_llm_model,
