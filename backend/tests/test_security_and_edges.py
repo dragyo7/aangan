@@ -291,3 +291,59 @@ def test_exception_handler_does_not_log_or_return_secret_message(caplog):
     assert fake_secret not in resp.text
     assert fake_secret not in caplog.text
     assert "RuntimeError" in caplog.text
+
+
+# ── Transitive Cycle, Full Data Deletion & Voice Rate Limiting ───────────────
+def test_api_rejects_transitive_parent_cycle(client: TestClient):
+    _tok, headers = _register(client, "transitive@example.com")
+    a = client.post("/api/v1/relatives", headers=headers, json={"full_name": "Grandparent A"}).json()
+    b = client.post("/api/v1/relatives", headers=headers, json={"full_name": "Parent B"}).json()
+    c = client.post("/api/v1/relatives", headers=headers, json={"full_name": "Child C"}).json()
+
+    assert client.post("/api/v1/relationships", headers=headers, json={"from_relative_id": a["id"], "to_relative_id": b["id"], "relation_type": "parent"}).status_code == 201
+    assert client.post("/api/v1/relationships", headers=headers, json={"from_relative_id": b["id"], "to_relative_id": c["id"], "relation_type": "parent"}).status_code == 201
+
+    cyc = client.post("/api/v1/relationships", headers=headers, json={"from_relative_id": c["id"], "to_relative_id": a["id"], "relation_type": "parent"})
+    assert cyc.status_code == 400
+    assert "Cycle rejected" in cyc.json()["detail"]
+
+
+def test_delete_my_data_removes_only_owners_data_and_invalidates_jwt(client: TestClient):
+    _tok_a, headers_a = _register(client, "del_a@example.com")
+    _tok_b, headers_b = _register(client, "del_b@example.com")
+
+    assert client.post("/api/v1/demo/seed", headers=headers_a).status_code == 201
+    rel_b = client.post("/api/v1/relatives", headers=headers_b, json={"full_name": "Keep Me B"}).json()
+
+    # Verify User A has demo data including pending memory proposal
+    dash_a = client.get("/api/v1/dashboard", headers=headers_a).json()
+    assert dash_a["total_relatives"] == 10
+    assert dash_a["pending_memory_count"] >= 1
+
+    # Delete User A's account and all family data
+    del_resp = client.delete("/api/v1/auth/me", headers=headers_a)
+    assert del_resp.status_code == 200
+    assert del_resp.json()["status"] == "deleted"
+
+    # User A's JWT must no longer authenticate
+    assert client.get("/api/v1/auth/me", headers=headers_a).status_code == 401
+
+    # User B's data must remain completely untouched
+    rels_b = client.get("/api/v1/relatives", headers=headers_b).json()
+    assert any(r["id"] == rel_b["id"] for r in rels_b)
+
+
+def test_voice_endpoints_are_rate_limited(client: TestClient):
+    from app.security import rate_limiter
+
+    rate_limiter.reset()
+    _tok, headers = _register(client, "voicelimit@example.com")
+    statuses = []
+    for _ in range(21):
+        r = client.post(
+            "/api/v1/voice/translate",
+            headers=headers,
+            json={"text": "Namaste", "source_language_code": "en-IN", "target_language_code": "hi-IN"},
+        )
+        statuses.append(r.status_code)
+    assert 429 in statuses

@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import os
 from collections.abc import Generator
 from pathlib import Path
 from sqlalchemy import create_engine, event
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from sqlalchemy.pool import NullPool
 
 from app.config import get_settings
 
@@ -38,12 +40,19 @@ def _build_engine(database_url: str) -> Engine:
         if "supabase." in database_url and "sslmode=" not in database_url:
             connect_args["sslmode"] = "require"
 
-    engine = create_engine(
-        database_url,
-        connect_args=connect_args,
-        pool_pre_ping=True,
-        future=True,
-    )
+    engine_kwargs: dict[str, object] = {
+        "connect_args": connect_args,
+        "pool_pre_ping": True,
+        "future": True,
+    }
+    if database_url.startswith("postgresql+psycopg://"):
+        if os.environ.get("VERCEL"):
+            # Serverless containers should not hold idle pooled Postgres connections.
+            engine_kwargs["poolclass"] = NullPool
+        else:
+            engine_kwargs["pool_recycle"] = 300
+
+    engine = create_engine(database_url, **engine_kwargs)
 
     if database_url.startswith("sqlite"):
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from fastapi import HTTPException, status
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.kinship import EdgeInput, KinshipResult, PersonInput, derive_kinship
@@ -53,6 +54,66 @@ def kinship_to_schema(res: KinshipResult) -> KinshipResultOut:
     )
 
 
+def enrich_relatives_batch(
+    db: Session,
+    owner_id: str,
+    rels: list[Relative],
+    people: list[PersonInput] | None = None,
+    edges: list[EdgeInput] | None = None,
+    self_id: str | None = None,
+) -> list[RelativeOut]:
+    """Batch-enrich relatives in 2 aggregate queries instead of 3N queries."""
+    if not rels:
+        return []
+    if people is None or edges is None:
+        people, edges, self_id = load_kinship_graph(db, owner_id)
+
+    rel_ids = [r.id for r in rels]
+
+    mem_rows = (
+        db.query(Memory.relative_id, Memory.status, func.count(Memory.id))
+        .filter(
+            Memory.owner_id == owner_id,
+            Memory.relative_id.in_(rel_ids),
+            Memory.status.in_(("approved", "pending")),
+        )
+        .group_by(Memory.relative_id, Memory.status)
+        .all()
+    )
+    approved_map: dict[str, int] = {}
+    pending_map: dict[str, int] = {}
+    for rel_id, mem_status, cnt in mem_rows:
+        if mem_status == "approved":
+            approved_map[rel_id] = int(cnt)
+        elif mem_status == "pending":
+            pending_map[rel_id] = int(cnt)
+
+    rem_rows = (
+        db.query(Reminder.relative_id, func.min(Reminder.next_due_at))
+        .filter(
+            Reminder.owner_id == owner_id,
+            Reminder.relative_id.in_(rel_ids),
+            Reminder.is_paused == False,  # noqa: E712
+        )
+        .group_by(Reminder.relative_id)
+        .all()
+    )
+    next_rem_map = {rel_id: ensure_utc(dt) for rel_id, dt in rem_rows if dt is not None}
+
+    results: list[RelativeOut] = []
+    for rel in rels:
+        kinship_out: KinshipResultOut | None = None
+        if self_id:
+            kinship_out = kinship_to_schema(derive_kinship(people, edges, self_id, rel.id))
+        out = RelativeOut.model_validate(rel)
+        out.derived_kinship = kinship_out
+        out.approved_memory_count = approved_map.get(rel.id, 0)
+        out.pending_memory_count = pending_map.get(rel.id, 0)
+        out.next_due_reminder_at = next_rem_map.get(rel.id)
+        results.append(out)
+    return results
+
+
 def enrich_relative(
     db: Session,
     owner_id: str,
@@ -61,36 +122,7 @@ def enrich_relative(
     edges: list[EdgeInput] | None = None,
     self_id: str | None = None,
 ) -> RelativeOut:
-    if people is None or edges is None:
-        people, edges, self_id = load_kinship_graph(db, owner_id)
-
-    kinship_out: KinshipResultOut | None = None
-    if self_id:
-        kinship_out = kinship_to_schema(derive_kinship(people, edges, self_id, rel.id))
-
-    approved_count = (
-        db.query(Memory)
-        .filter(Memory.owner_id == owner_id, Memory.relative_id == rel.id, Memory.status == "approved")
-        .count()
-    )
-    pending_count = (
-        db.query(Memory)
-        .filter(Memory.owner_id == owner_id, Memory.relative_id == rel.id, Memory.status == "pending")
-        .count()
-    )
-    next_rem = (
-        db.query(Reminder)
-        .filter(Reminder.owner_id == owner_id, Reminder.relative_id == rel.id, Reminder.is_paused == False)  # noqa: E712
-        .order_by(Reminder.next_due_at.asc())
-        .first()
-    )
-
-    out = RelativeOut.model_validate(rel)
-    out.derived_kinship = kinship_out
-    out.approved_memory_count = approved_count
-    out.pending_memory_count = pending_count
-    out.next_due_reminder_at = ensure_utc(next_rem.next_due_at) if next_rem else None
-    return out
+    return enrich_relatives_batch(db, owner_id, [rel], people, edges, self_id)[0]
 
 
 def display_relationship_for(rel: Relative, kinship: KinshipResultOut | None) -> str:
@@ -103,15 +135,30 @@ def display_relationship_for(rel: Relative, kinship: KinshipResultOut | None) ->
     return rel.relationship_label or "Family member"
 
 
-def enrich_memory(db: Session, mem: Memory) -> MemoryOut:
-    out = MemoryOut.model_validate(mem)
-    if mem.source_note_id:
-        note = db.query(ConversationNote).filter(ConversationNote.id == mem.source_note_id).first()
+def enrich_memories_batch(db: Session, memories: list[Memory]) -> list[MemoryOut]:
+    """Batch-load source notes in 1 query instead of N queries."""
+    if not memories:
+        return []
+    note_ids = list({m.source_note_id for m in memories if m.source_note_id})
+    notes_by_id: dict[str, ConversationNote] = {}
+    if note_ids:
+        notes = db.query(ConversationNote).filter(ConversationNote.id.in_(note_ids)).all()
+        notes_by_id = {n.id: n for n in notes}
+
+    out_list: list[MemoryOut] = []
+    for mem in memories:
+        out = MemoryOut.model_validate(mem)
+        note = notes_by_id.get(mem.source_note_id) if mem.source_note_id else None
         if note:
             preview = note.content[:140] + ("..." if len(note.content) > 140 else "")
             out.source_note_preview = preview
             out.source_note_created_at = ensure_utc(note.created_at)
-    return out
+        out_list.append(out)
+    return out_list
+
+
+def enrich_memory(db: Session, mem: Memory) -> MemoryOut:
+    return enrich_memories_batch(db, [mem])[0]
 
 
 def enrich_reminder(

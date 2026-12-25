@@ -56,7 +56,7 @@ def seed_demo_family(
         self_rel.gender = "male"
 
     now = utcnow()
-    today = date.today()
+    today = now.date()
 
     def make_rel(
         full_name: str,
@@ -207,7 +207,18 @@ def seed_demo_family(
         provider="demo_seed",
         reviewed_at=now - timedelta(days=2),
     )
-    db.add_all([m1, m2])
+    m3_pending = Memory(
+        owner_id=user.user_id,
+        relative_id=dadi.id,
+        source_note_id=note.id,
+        content="[DEMO] Prefers phone calls right after morning tea.",
+        category="preference",
+        status="pending",
+        is_ai_generated=False,
+        provider="demo_seed",
+        confidence_note="Sample pending proposal so you can try editing, approving, or rejecting right away.",
+    )
+    db.add_all([m1, m2, m3_pending])
     space.onboarding_completed = True
     db.commit()
     return {

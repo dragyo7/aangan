@@ -11,7 +11,7 @@ from app.config import Settings, get_settings
 from app.database import get_db
 from app.kinship import derive_kinship
 from app.models import ConversationNote, ImportantDate, Memory, Relative, Reminder
-from app.routers.helpers import enrich_relative, enrich_reminder, kinship_to_schema, load_kinship_graph, utcnow
+from app.routers.helpers import enrich_relatives_batch, enrich_reminder, kinship_to_schema, load_kinship_graph, utcnow
 from app.schemas import DashboardOut, ImportantDateOut
 from app.services.reminders import days_until_date, ensure_utc
 
@@ -55,7 +55,7 @@ def get_dashboard(
     ]
     fallback_dt = now - timedelta(days=3650)
     not_recent.sort(key=lambda r: ensure_utc(r.last_contacted_at) if r.last_contacted_at else fallback_dt)
-    reconnect = [enrich_relative(db, user.user_id, r, people, edges, self_id) for r in not_recent[:6]]
+    reconnect = enrich_relatives_batch(db, user.user_id, not_recent[:6], people, edges, self_id)
 
     recent_note_rows = (
         db.query(ConversationNote)

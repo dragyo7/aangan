@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.auth import AuthenticatedUser, get_current_user
 from app.database import get_db
 from app.models import Memory, TimelineEvent
-from app.routers.helpers import enrich_memory, get_owned_relative, utcnow
+from app.routers.helpers import enrich_memories_batch, enrich_memory, get_owned_relative, utcnow
 from app.schemas import MemoryOut, MemoryUpdateIn
 
 router = APIRouter(prefix="/memories", tags=["Memories & Proposals"])
@@ -28,7 +28,7 @@ def list_memories(
     if status_filter:
         q = q.filter(Memory.status == status_filter)
     rows = q.order_by(Memory.created_at.desc()).all()
-    return [enrich_memory(db, m) for m in rows]
+    return enrich_memories_batch(db, rows)
 
 
 @router.patch("/{memory_id}", response_model=MemoryOut)

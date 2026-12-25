@@ -7,22 +7,26 @@ import type { Relative, Reminder, ReminderCadence } from '../types/api';
 import { formatDueDate } from '../lib/utils';
 import { Badge, Button, Card, Dialog, EmptyState, Input, Label, Select, Textarea } from '../components/ui';
 
+function localDateTimeInputValue(): string {
+  const d = new Date();
+  d.setMinutes(0, 0, 0);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 export function RemindersPage() {
   const qc = useQueryClient();
   const [filter, setFilter] = useState<'all' | 'due' | 'paused'>('all');
   const [open, setOpen] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const [relativeId, setRelativeId] = useState('');
   const [title, setTitle] = useState('');
   const [contextNote, setContextNote] = useState('');
   const [cadence, setCadence] = useState<ReminderCadence>('weekly');
-  const [nextDue, setNextDue] = useState(() => {
-    const d = new Date();
-    d.setMinutes(0, 0, 0);
-    return d.toISOString().slice(0, 16);
-  });
+  const [nextDue, setNextDue] = useState(localDateTimeInputValue);
 
-  const { data: reminders = [], isLoading } = useQuery({
+  const { data: reminders = [], isLoading, error, refetch } = useQuery({
     queryKey: ['reminders'],
     queryFn: () => api.get<Reminder[]>('/api/v1/reminders'),
   });
@@ -49,26 +53,31 @@ export function RemindersPage() {
         next_due_at: new Date(nextDue).toISOString(),
       }),
     onSuccess: () => {
+      setActionError(null);
       refresh();
       setOpen(false);
       setTitle('');
       setContextNote('');
     },
+    onError: (err) => setActionError(err instanceof Error ? err.message : 'Could not create reminder.'),
   });
 
   const togglePause = useMutation({
     mutationFn: (r: Reminder) => api.patch(`/api/v1/reminders/${r.id}`, { is_paused: !r.is_paused }),
-    onSuccess: refresh,
+    onSuccess: () => { setActionError(null); refresh(); },
+    onError: (err) => setActionError(err instanceof Error ? err.message : 'Could not update reminder.'),
   });
 
   const completeMut = useMutation({
     mutationFn: (id: string) => api.post(`/api/v1/reminders/${id}/complete`),
-    onSuccess: refresh,
+    onSuccess: () => { setActionError(null); refresh(); },
+    onError: (err) => setActionError(err instanceof Error ? err.message : 'Could not complete reminder.'),
   });
 
   const deleteMut = useMutation({
     mutationFn: (id: string) => api.del(`/api/v1/reminders/${id}`),
-    onSuccess: refresh,
+    onSuccess: () => { setActionError(null); refresh(); },
+    onError: (err) => setActionError(err instanceof Error ? err.message : 'Could not delete reminder.'),
   });
 
   const visible = reminders.filter((r) => {
@@ -98,11 +107,12 @@ export function RemindersPage() {
         </Button>
       </div>
 
-      <div className="flex gap-2">
+      <div className="flex gap-2" role="group" aria-label="Filter reminders">
         {(['all', 'due', 'paused'] as const).map((tab) => (
           <button
             key={tab}
             type="button"
+            aria-pressed={filter === tab}
             onClick={() => setFilter(tab)}
             className={`cursor-pointer rounded-full px-4 py-1.5 text-sm font-medium capitalize transition-colors ${
               filter === tab
@@ -115,8 +125,21 @@ export function RemindersPage() {
         ))}
       </div>
 
+      {actionError && (
+        <div role="alert" className="rounded-xl bg-clay-red-soft px-4 py-2.5 text-sm text-clay-red">
+          {actionError}
+        </div>
+      )}
+
       {isLoading ? (
         <div className="h-48 animate-pulse rounded-2xl bg-courtyard" />
+      ) : error ? (
+        <Card role="alert" className="p-8 text-center">
+          <p className="text-sm text-clay-red">Could not load your reminders. Please try again.</p>
+          <Button className="mt-4" variant="outline" onClick={() => void refetch()}>
+            Retry
+          </Button>
+        </Card>
       ) : visible.length === 0 ? (
         <EmptyState
           icon={<Bell className="h-6 w-6" />}

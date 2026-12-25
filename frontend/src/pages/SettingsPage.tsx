@@ -1,29 +1,56 @@
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link2, Link2Off, Sparkles } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { AlertTriangle, Link2, Link2Off, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import type { ElderLink, VoiceStatus } from '../types/api';
 import { formatDateTime } from '../lib/utils';
-import { Badge, Button, Card } from '../components/ui';
+import { Badge, Button, Card, Dialog, Input, Label } from '../components/ui';
 import { PrivacyCard } from '../components/PrivacyCard';
 
 export function SettingsPage() {
-  const { user, config } = useAuth();
+  const { user, config, logout } = useAuth();
   const qc = useQueryClient();
+  const navigate = useNavigate();
 
-  const { data: voiceStatus } = useQuery({
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [confirmText, setConfirmText] = useState('');
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [revokeError, setRevokeError] = useState<string | null>(null);
+
+  const { data: voiceStatus, isError: voiceError, refetch: refetchVoice } = useQuery({
     queryKey: ['voice-status'],
     queryFn: () => api.get<VoiceStatus>('/api/v1/voice/status'),
   });
 
-  const { data: elderLinks = [] } = useQuery({
+  const {
+    data: elderLinks = [],
+    isLoading: linksLoading,
+    isError: linksError,
+    refetch: refetchLinks,
+  } = useQuery({
     queryKey: ['elder-links'],
     queryFn: () => api.get<ElderLink[]>('/api/v1/elder-links'),
   });
 
   const revokeMut = useMutation({
     mutationFn: (id: string) => api.post(`/api/v1/elder-links/${id}/revoke`),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['elder-links'] }),
+    onSuccess: () => {
+      setRevokeError(null);
+      void qc.invalidateQueries({ queryKey: ['elder-links'] });
+    },
+    onError: (err) => setRevokeError(err instanceof Error ? err.message : 'Could not revoke link.'),
+  });
+
+  const deleteAllMut = useMutation({
+    mutationFn: () => api.del('/api/v1/auth/me'),
+    onSuccess: async () => {
+      setDeleteOpen(false);
+      await logout();
+      navigate('/auth', { replace: true });
+    },
+    onError: (err) => setDeleteError(err instanceof Error ? err.message : 'Could not delete your data.'),
   });
 
   return (
@@ -33,7 +60,7 @@ export function SettingsPage() {
           Settings &amp; Privacy
         </h1>
         <p className="mt-1 text-sm text-ink-muted">
-          Manage your private space, inspect AI provider status, and revoke shared elder links anytime.
+          Manage your private space, inspect AI provider status, revoke shared elder links, or delete your data anytime.
         </p>
       </div>
 
@@ -67,28 +94,40 @@ export function SettingsPage() {
             <Sparkles className="h-5 w-5 text-terracotta" />
             Sarvam AI Status
           </h2>
-          <p className="mt-2 text-xs text-ink-muted">
-            {voiceStatus?.message ?? 'Checking backend provider configuration...'}
-          </p>
-          {voiceStatus && (
-            <dl className="mt-4 space-y-2 text-xs">
-              <div className="flex justify-between border-b border-line pb-1.5">
-                <dt className="text-ink-muted">Speech-to-Text</dt>
-                <dd className="font-mono text-ink">{voiceStatus.stt_model}</dd>
-              </div>
-              <div className="flex justify-between border-b border-line pb-1.5">
-                <dt className="text-ink-muted">Memory &amp; Starters LLM</dt>
-                <dd className="font-mono text-ink">{voiceStatus.llm_model}</dd>
-              </div>
-              <div className="flex justify-between border-b border-line pb-1.5">
-                <dt className="text-ink-muted">Elder Voice Playback</dt>
-                <dd className="font-mono text-ink">{voiceStatus.tts_model}</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-ink-muted">Translation</dt>
-                <dd className="font-mono text-ink">{voiceStatus.translate_model}</dd>
-              </div>
-            </dl>
+          {voiceError ? (
+            <div role="alert" className="mt-3 flex items-center justify-between gap-2 rounded-xl bg-clay-red-soft px-3.5 py-2.5 text-xs text-clay-red">
+              <span>Could not reach AI status endpoint.</span>
+              <Button size="sm" variant="outline" onClick={() => void refetchVoice()}>
+                <RefreshCw className="h-3.5 w-3.5" />
+                Retry
+              </Button>
+            </div>
+          ) : (
+            <>
+              <p className="mt-2 text-xs text-ink-muted">
+                {voiceStatus?.message ?? 'Checking backend provider configuration...'}
+              </p>
+              {voiceStatus && (
+                <dl className="mt-4 space-y-2 text-xs">
+                  <div className="flex justify-between border-b border-line pb-1.5">
+                    <dt className="text-ink-muted">Speech-to-Text</dt>
+                    <dd className="font-mono text-ink">{voiceStatus.stt_model}</dd>
+                  </div>
+                  <div className="flex justify-between border-b border-line pb-1.5">
+                    <dt className="text-ink-muted">Memory &amp; Starters LLM</dt>
+                    <dd className="font-mono text-ink">{voiceStatus.llm_model}</dd>
+                  </div>
+                  <div className="flex justify-between border-b border-line pb-1.5">
+                    <dt className="text-ink-muted">Elder Voice Playback</dt>
+                    <dd className="font-mono text-ink">{voiceStatus.tts_model}</dd>
+                  </div>
+                  <div className="flex justify-between">
+                    <dt className="text-ink-muted">Translation</dt>
+                    <dd className="font-mono text-ink">{voiceStatus.translate_model}</dd>
+                  </div>
+                </dl>
+              )}
+            </>
           )}
         </Card>
       </div>
@@ -99,7 +138,22 @@ export function SettingsPage() {
           <Link2 className="h-4 w-4 text-tulsi" />
           <h2 className="font-display text-2xl font-semibold text-ink">Shared Elder Links</h2>
         </div>
-        {elderLinks.length === 0 ? (
+        {revokeError && (
+          <div role="alert" className="mb-3 rounded-xl bg-clay-red-soft px-3.5 py-2 text-xs text-clay-red">
+            {revokeError}
+          </div>
+        )}
+        {linksLoading ? (
+          <div className="h-20 animate-pulse rounded-xl bg-courtyard" />
+        ) : linksError ? (
+          <div role="alert" className="flex items-center justify-between gap-2 rounded-xl bg-clay-red-soft px-4 py-3 text-sm text-clay-red">
+            <span>Could not load your shared elder links.</span>
+            <Button size="sm" variant="outline" onClick={() => void refetchLinks()}>
+              <RefreshCw className="h-3.5 w-3.5" />
+              Retry
+            </Button>
+          </div>
+        ) : elderLinks.length === 0 ? (
           <p className="text-sm text-ink-muted">
             No elder links have been generated yet. You can create one from any relative’s profile.
           </p>
@@ -120,12 +174,14 @@ export function SettingsPage() {
                   <p className="mt-0.5 truncate text-xs text-ink-muted">{lnk.display_message}</p>
                   <p className="text-[11px] text-ink-muted">
                     Expires: {formatDateTime(lnk.expires_at)} · Replies: {lnk.responses.length}
+                    {lnk.last_accessed_at ? ` · Last opened: ${formatDateTime(lnk.last_accessed_at)}` : ''}
                   </p>
                 </div>
                 {lnk.is_active && (
                   <Button
                     size="sm"
                     variant="outline"
+                    aria-label={`Revoke link for ${lnk.relative_name ?? 'relative'}`}
                     onClick={() => revokeMut.mutate(lnk.id)}
                     disabled={revokeMut.isPending}
                   >
@@ -140,6 +196,70 @@ export function SettingsPage() {
       </Card>
 
       <PrivacyCard />
+
+      {/* Danger Zone: Complete Data Deletion */}
+      <Card className="border-clay-red/30 p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="max-w-xl">
+            <h2 className="flex items-center gap-2 font-display text-2xl font-semibold text-clay-red">
+              <AlertTriangle className="h-5 w-5" />
+              Delete All Family Data
+            </h2>
+            <p className="mt-1 text-xs leading-relaxed text-ink-muted">
+              Permanently erases every relative, relationship link, reminder, note, memory, timeline
+              event, and elder link owned by your account. This cannot be undone.
+            </p>
+          </div>
+          <Button
+            variant="danger"
+            onClick={() => {
+              setConfirmText('');
+              setDeleteError(null);
+              setDeleteOpen(true);
+            }}
+          >
+            <Trash2 className="h-4 w-4" />
+            Delete my data
+          </Button>
+        </div>
+      </Card>
+
+      <Dialog
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        title="Permanently delete all your Aangan data?"
+        description="This immediately removes all relatives, relationships, notes, memories, reminders, important dates, and elder links. There is no undo."
+      >
+        <div className="space-y-4">
+          <div>
+            <Label htmlFor="delete-confirm-input">Type DELETE to confirm</Label>
+            <Input
+              id="delete-confirm-input"
+              value={confirmText}
+              onChange={(e) => setConfirmText(e.target.value)}
+              placeholder="DELETE"
+              autoComplete="off"
+            />
+          </div>
+          {deleteError && (
+            <p role="alert" className="rounded-xl bg-clay-red-soft px-3.5 py-2 text-xs text-clay-red">
+              {deleteError}
+            </p>
+          )}
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setDeleteOpen(false)} disabled={deleteAllMut.isPending}>
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              disabled={confirmText !== 'DELETE' || deleteAllMut.isPending}
+              onClick={() => deleteAllMut.mutate()}
+            >
+              {deleteAllMut.isPending ? 'Deleting...' : 'Confirm permanent deletion'}
+            </Button>
+          </div>
+        </div>
+      </Dialog>
     </div>
   );
 }

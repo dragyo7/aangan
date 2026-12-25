@@ -13,7 +13,7 @@ export function RelativesPage() {
   const [search, setSearch] = useState('');
   const [dialogOpen, setDialogOpen] = useState(false);
 
-  const { data: relatives = [], isLoading } = useQuery({
+  const { data: relatives = [], isLoading, error, refetch } = useQuery({
     queryKey: ['relatives'],
     queryFn: () => api.get<Relative[]>('/api/v1/relatives'),
   });
@@ -89,6 +89,13 @@ export function RelativesPage() {
             <div key={i} className="h-40 animate-pulse rounded-2xl bg-courtyard" />
           ))}
         </div>
+      ) : error ? (
+        <Card role="alert" className="p-8 text-center">
+          <p className="text-sm text-clay-red">Could not load your family list. Please try again.</p>
+          <Button className="mt-4" variant="outline" onClick={() => void refetch()}>
+            Retry
+          </Button>
+        </Card>
       ) : filtered.length === 0 ? (
         <EmptyState
           icon={<Users className="h-6 w-6" />}

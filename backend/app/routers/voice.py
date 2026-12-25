@@ -10,6 +10,7 @@ from app.ai import get_ai_provider
 from app.auth import AuthenticatedUser, get_current_user
 from app.config import Settings, get_settings
 from app.schemas import SynthesizeIn, SynthesizeOut, TranscribeOut, TranslateIn, TranslateOut, VoiceStatusOut
+from app.security import rate_limiter
 
 _ALLOWED_AUDIO_MIME_PREFIXES = (
     "audio/webm",
@@ -65,13 +66,14 @@ def voice_status(
 
 @router.post("/transcribe", response_model=TranscribeOut)
 async def transcribe_voice_note(
-    _user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+    user: Annotated[AuthenticatedUser, Depends(get_current_user)],
     settings: Annotated[Settings, Depends(get_settings)],
     file: UploadFile = File(...),
     language_code: str | None = Form(default=None),
     consent_given: bool = Form(default=False),
     duration_seconds: float | None = Form(default=None),
 ) -> TranscribeOut:
+    rate_limiter.check(f"voice:stt:{user.user_id}", limit=12, window_seconds=60)
     if not consent_given:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -125,9 +127,10 @@ async def transcribe_voice_note(
 @router.post("/synthesize", response_model=SynthesizeOut)
 async def synthesize_text_to_speech(
     body: SynthesizeIn,
-    _user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+    user: Annotated[AuthenticatedUser, Depends(get_current_user)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> SynthesizeOut:
+    rate_limiter.check(f"voice:tts:{user.user_id}", limit=15, window_seconds=60)
     provider = get_ai_provider(settings)
     result = await provider.synthesize_speech(
         text=body.text,
@@ -146,9 +149,10 @@ async def synthesize_text_to_speech(
 @router.post("/translate", response_model=TranslateOut)
 async def translate_text(
     body: TranslateIn,
-    _user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+    user: Annotated[AuthenticatedUser, Depends(get_current_user)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> TranslateOut:
+    rate_limiter.check(f"voice:translate:{user.user_id}", limit=20, window_seconds=60)
     provider = get_ai_provider(settings)
     result = await provider.translate_text(
         text=body.text,

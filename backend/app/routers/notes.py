@@ -13,7 +13,7 @@ from app.kinship import derive_kinship
 from app.models import ConversationNote, Memory, TimelineEvent
 from app.routers.helpers import (
     display_relationship_for,
-    enrich_memory,
+    enrich_memories_batch,
     get_owned_relative,
     kinship_to_schema,
     load_kinship_graph,
@@ -96,7 +96,7 @@ async def _run_memory_proposals(
         provider=result.provider,
         is_ai_generated=result.is_ai_generated,
         notice=result.notice,
-        proposals=[enrich_memory(db, m) for m in created_memories],
+        proposals=enrich_memories_batch(db, created_memories),
     )
 
 

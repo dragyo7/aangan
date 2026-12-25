@@ -14,8 +14,6 @@ from app.database import get_db
 from app.models import ElderLink, ElderResponse, Relative, TimelineEvent
 from app.routers.helpers import get_owned_relative, utcnow
 from app.security import client_ip, rate_limiter
-
-MAX_REPLIES_PER_LINK = 25
 from app.schemas import (
     ElderLinkCreatedOut,
     ElderLinkCreateIn,
@@ -27,6 +25,8 @@ from app.schemas import (
     SynthesizeOut,
 )
 from app.services.reminders import ensure_utc
+
+MAX_REPLIES_PER_LINK = 25
 
 router = APIRouter(prefix="/elder-links", tags=["Elder Links"])
 

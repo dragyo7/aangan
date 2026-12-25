@@ -199,8 +199,16 @@ export function VoiceRecorder({
         )}
       </div>
 
-      {statusMessage && <p className="mt-2 text-xs text-tulsi">{statusMessage}</p>}
-      {errorMessage && <p className="mt-2 text-xs text-clay-red">{errorMessage}</p>}
+      {statusMessage && (
+        <p role="status" aria-live="polite" className="mt-2 text-xs text-tulsi">
+          {statusMessage}
+        </p>
+      )}
+      {errorMessage && (
+        <p role="alert" className="mt-2 text-xs text-clay-red">
+          {errorMessage}
+        </p>
+      )}
     </div>
   );
 }

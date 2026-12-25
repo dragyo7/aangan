@@ -63,20 +63,37 @@ def create_relationship(
         return RelationshipEdgeOut.model_validate(existing)
 
     if body.relation_type == "parent":
-        reverse_parent = (
-            db.query(RelationshipEdge)
+        # Check for transitive cycles: if `from_relative_id` is already a descendant of
+        # `to_relative_id`, adding `from_relative_id -> to_relative_id` creates a cycle.
+        all_parent_edges = (
+            db.query(RelationshipEdge.from_relative_id, RelationshipEdge.to_relative_id)
             .filter(
                 RelationshipEdge.owner_id == user.user_id,
-                RelationshipEdge.from_relative_id == body.to_relative_id,
-                RelationshipEdge.to_relative_id == body.from_relative_id,
                 RelationshipEdge.relation_type == "parent",
             )
-            .first()
+            .all()
         )
-        if reverse_parent:
+        children_by_parent: dict[str, list[str]] = {}
+        for p_id, c_id in all_parent_edges:
+            children_by_parent.setdefault(p_id, []).append(c_id)
+
+        stack = [body.to_relative_id]
+        visited: set[str] = set()
+        creates_cycle = False
+        while stack:
+            curr = stack.pop()
+            if curr == body.from_relative_id:
+                creates_cycle = True
+                break
+            if curr in visited:
+                continue
+            visited.add(curr)
+            stack.extend(children_by_parent.get(curr, []))
+
+        if creates_cycle:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Cycle rejected: the second person is already recorded as a parent of the first.",
+                detail="Cycle rejected: this parent link would create a circular ancestry loop.",
             )
 
     if body.relation_type in ("spouse", "sibling"):

@@ -66,6 +66,18 @@ export function MemoryProposalList({ proposals, onApprove, onReject, busyId }: M
               </p>
             )}
 
+            {item.confidence_note && (
+              <p
+                className={`mt-1.5 rounded-lg px-2.5 py-1 text-xs ${
+                  /negation|uncertain|tentative|verify|confirm/i.test(item.confidence_note)
+                    ? 'bg-ochre-soft text-ochre'
+                    : 'bg-courtyard/70 text-ink-muted'
+                }`}
+              >
+                {item.confidence_note}
+              </p>
+            )}
+
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <Button size="sm" onClick={() => submitApprove(item)} disabled={isBusy}>
                 <Check className="h-3.5 w-3.5" />

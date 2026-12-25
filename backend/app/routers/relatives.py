@@ -13,8 +13,9 @@ from app.kinship import derive_kinship
 from app.models import ConversationNote, ImportantDate, Memory, Relative, Reminder, TimelineEvent
 from app.routers.helpers import (
     display_relationship_for,
-    enrich_memory,
+    enrich_memories_batch,
     enrich_relative,
+    enrich_relatives_batch,
     enrich_reminder,
     get_owned_relative,
     kinship_to_schema,
@@ -50,7 +51,7 @@ def list_relatives(
         .all()
     )
     people, edges, self_id = load_kinship_graph(db, user.user_id)
-    return [enrich_relative(db, user.user_id, r, people, edges, self_id) for r in rels]
+    return enrich_relatives_batch(db, user.user_id, rels, people, edges, self_id)
 
 
 @router.post("", response_model=RelativeOut, status_code=status.HTTP_201_CREATED)
@@ -329,8 +330,8 @@ async def get_prep_card(
     return PrepCardOut(
         relative=rel_out,
         kinship=kinship_out,
-        approved_memories=[enrich_memory(db, m) for m in approved_rows],
-        pending_proposals=[enrich_memory(db, m) for m in pending_rows],
+        approved_memories=enrich_memories_batch(db, approved_rows),
+        pending_proposals=enrich_memories_batch(db, pending_rows),
         important_dates=dates_out,
         recent_notes=notes_out,
         active_reminders=reminders_out,

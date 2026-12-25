@@ -17,7 +17,19 @@ from app.auth import (
 from app.security import client_ip, rate_limiter
 from app.config import Settings, get_settings
 from app.database import get_db
-from app.models import FamilySpace, LocalUser, Relative
+from app.models import (
+    ConversationNote,
+    ElderLink,
+    ElderResponse,
+    FamilySpace,
+    ImportantDate,
+    LocalUser,
+    Memory,
+    RelationshipEdge,
+    Relative,
+    Reminder,
+    TimelineEvent,
+)
 from app.schemas import (
     AuthConfigOut,
     AuthSessionOut,
@@ -199,3 +211,44 @@ def update_onboarding(
     db.commit()
     db.refresh(space)
     return FamilySpaceOut.model_validate(space)
+
+
+@router.delete("/me")
+def delete_my_data(
+    user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> dict[str, str]:
+    """Permanently delete all family data owned by the authenticated user."""
+    uid = user.user_id
+    # Delete child-to-parent explicitly so deletion is deterministic on both SQLite and PostgreSQL.
+    for model in (
+        ElderResponse,
+        ElderLink,
+        TimelineEvent,
+        Memory,
+        ConversationNote,
+        Reminder,
+        ImportantDate,
+        RelationshipEdge,
+        Relative,
+        FamilySpace,
+    ):
+        db.query(model).filter(model.owner_id == uid).delete(synchronize_session=False)
+
+    if settings.auth_mode.lower() == "local":
+        db.query(LocalUser).filter(LocalUser.id == uid).delete(synchronize_session=False)
+        db.commit()
+        return {
+            "status": "deleted",
+            "message": "Your account and all family data have been permanently deleted.",
+        }
+
+    db.commit()
+    return {
+        "status": "deleted",
+        "message": (
+            "All your Aangan family data has been permanently deleted from our database. "
+            "If you also want to remove your login identity, contact support or delete it in your auth provider."
+        ),
+    }

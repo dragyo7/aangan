@@ -29,8 +29,9 @@ export function FamilyTreePage() {
   const [checkFrom, setCheckFrom] = useState('');
   const [checkTo, setCheckTo] = useState('');
   const [kinshipResult, setKinshipResult] = useState<KinshipResult | null>(null);
+  const [kinshipError, setKinshipError] = useState<string | null>(null);
 
-  const { data: tree, isLoading } = useQuery({
+  const { data: tree, isLoading, error, refetch } = useQuery({
     queryKey: ['tree'],
     queryFn: () => api.get<FamilyTree>('/api/v1/relationships/tree'),
   });
@@ -62,10 +63,16 @@ export function FamilyTreePage() {
   const runKinshipCheck = async (e: FormEvent) => {
     e.preventDefault();
     if (!checkTo) return;
-    const params = new URLSearchParams({ to_id: checkTo });
-    if (checkFrom) params.set('from_id', checkFrom);
-    const res = await api.get<KinshipResult>(`/api/v1/relationships/kinship?${params.toString()}`);
-    setKinshipResult(res);
+    setKinshipError(null);
+    try {
+      const params = new URLSearchParams({ to_id: checkTo });
+      if (checkFrom) params.set('from_id', checkFrom);
+      const res = await api.get<KinshipResult>(`/api/v1/relationships/kinship?${params.toString()}`);
+      setKinshipResult(res);
+    } catch (err) {
+      setKinshipResult(null);
+      setKinshipError(err instanceof Error ? err.message : 'Could not calculate relationship.');
+    }
   };
 
   const { rfNodes, rfEdges } = useMemo(() => {
@@ -149,6 +156,17 @@ export function FamilyTreePage() {
 
   if (isLoading) {
     return <div className="h-[520px] animate-pulse rounded-2xl bg-courtyard" />;
+  }
+
+  if (error) {
+    return (
+      <Card role="alert" className="p-8 text-center">
+        <p className="text-sm text-clay-red">Could not load your family tree. Please try again.</p>
+        <Button className="mt-4" variant="outline" onClick={() => void refetch()}>
+          Retry
+        </Button>
+      </Card>
+    );
   }
 
   return (
@@ -279,6 +297,11 @@ export function FamilyTreePage() {
                   Calculate relationship
                 </Button>
               </form>
+              {kinshipError && (
+                <p role="alert" className="mt-3 rounded-xl bg-clay-red-soft p-2.5 text-xs text-clay-red">
+                  {kinshipError}
+                </p>
+              )}
               {kinshipResult && (
                 <div className="mt-3 rounded-xl bg-tulsi-soft/55 p-3 text-xs">
                   <p className="font-semibold text-tulsi">
@@ -314,7 +337,7 @@ export function FamilyTreePage() {
                         <button
                           type="button"
                           onClick={() => deleteEdgeMut.mutate(e.id)}
-                          aria-label="Remove connection"
+                          aria-label={`Remove ${e.label} connection between ${srcName} and ${dstName}`}
                           className="cursor-pointer text-ink-muted hover:text-clay-red"
                         >
                           <Trash2 className="h-3.5 w-3.5" />

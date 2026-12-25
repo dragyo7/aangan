@@ -81,7 +81,12 @@ export function RelativeProfilePage() {
   const [remTitle, setRemTitle] = useState('');
   const [remCtx, setRemCtx] = useState('');
   const [remCadence, setRemCadence] = useState<ReminderCadence>('weekly');
-  const [remDue, setRemDue] = useState(() => new Date().toISOString().slice(0, 16));
+  const [remDue, setRemDue] = useState(() => {
+    const d = new Date();
+    d.setMinutes(0, 0, 0);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  });
   const [elderMessage, setElderMessage] = useState('');
   const [elderLang, setElderLang] = useState('hi-IN');
   const [elderHours, setElderHours] = useState(72);
@@ -89,8 +94,11 @@ export function RelativeProfilePage() {
   const [copiedUrl, setCopiedUrl] = useState(false);
 
   const [expandedSourceId, setExpandedSourceId] = useState<string | null>(null);
+  const [editingMemoryId, setEditingMemoryId] = useState<string | null>(null);
+  const [editingMemoryText, setEditingMemoryText] = useState('');
+  const [profileError, setProfileError] = useState<string | null>(null);
 
-  const { data: prep, isLoading, error } = useQuery({
+  const { data: prep, isLoading, error, refetch } = useQuery({
     queryKey: ['prep-card', id],
     queryFn: () => api.get<PrepCard>(`/api/v1/relatives/${id}/prep-card`),
     enabled: Boolean(id),
@@ -156,12 +164,29 @@ export function RelativeProfilePage() {
   });
 
   const updateMemoryMut = useMutation({
-    mutationFn: (args: { memoryId: string; status: 'approved' | 'rejected'; content?: string }) =>
+    mutationFn: (args: { memoryId: string; status?: 'approved' | 'rejected'; content?: string }) =>
       api.patch(`/api/v1/memories/${args.memoryId}`, {
-        status: args.status,
-        content: args.content,
+        ...(args.status ? { status: args.status } : {}),
+        ...(args.content !== undefined ? { content: args.content } : {}),
       }),
-    onSuccess: invalidateAll,
+    onSuccess: () => {
+      setProfileError(null);
+      setEditingMemoryId(null);
+      invalidateAll();
+    },
+    onError: (err) => setProfileError(err instanceof Error ? err.message : 'Could not update memory.'),
+  });
+
+  const deleteMemoryMut = useMutation({
+    mutationFn: (memoryId: string) => api.del(`/api/v1/memories/${memoryId}`),
+    onSuccess: () => { setProfileError(null); invalidateAll(); },
+    onError: (err) => setProfileError(err instanceof Error ? err.message : 'Could not delete memory.'),
+  });
+
+  const deleteDateMut = useMutation({
+    mutationFn: (dateId: string) => api.del(`/api/v1/relatives/${id}/dates/${dateId}`),
+    onSuccess: () => { setProfileError(null); invalidateAll(); },
+    onError: (err) => setProfileError(err instanceof Error ? err.message : 'Could not delete date.'),
   });
 
   const editRelativeMut = useMutation({
@@ -278,11 +303,16 @@ export function RelativeProfilePage() {
 
   if (error || !prep) {
     return (
-      <Card className="p-8 text-center">
-        <p className="text-sm text-clay-red">Could not find this relative in your Aangan.</p>
-        <Link to="/relatives" className="mt-4 inline-block">
-          <Button variant="outline">Back to family</Button>
-        </Link>
+      <Card role="alert" className="p-8 text-center">
+        <p className="text-sm text-clay-red">Could not load this relative from your Aangan.</p>
+        <div className="mt-4 flex justify-center gap-2">
+          <Button variant="outline" onClick={() => void refetch()}>
+            Retry
+          </Button>
+          <Link to="/relatives">
+            <Button variant="ghost">Back to family</Button>
+          </Link>
+        </div>
       </Card>
     );
   }
@@ -420,6 +450,11 @@ export function RelativeProfilePage() {
             </div>
 
             {/* Verified Approved Memories */}
+            {profileError && (
+              <div role="alert" className="mb-3 rounded-xl bg-clay-red-soft px-3.5 py-2 text-xs text-clay-red">
+                {profileError}
+              </div>
+            )}
             <div className="mb-5">
               <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-muted">
                 Approved Memories ({prep.approved_memories.length})
@@ -431,15 +466,70 @@ export function RelativeProfilePage() {
                 </p>
               ) : (
                 <ul className="space-y-2">
-                  {prep.approved_memories.map((mem) => (
-                    <li
-                      key={mem.id}
-                      className="flex flex-wrap items-start justify-between gap-2 rounded-xl border border-tulsi/15 bg-tulsi-soft/40 px-4 py-2.5"
-                    >
-                      <span className="text-sm text-ink">{mem.content}</span>
-                      <Badge tone="tulsi">{cleanCategory(mem.category)}</Badge>
-                    </li>
-                  ))}
+                  {prep.approved_memories.map((mem) => {
+                    const isEditingMem = editingMemoryId === mem.id;
+                    return (
+                      <li
+                        key={mem.id}
+                        className="rounded-xl border border-tulsi/15 bg-tulsi-soft/40 px-4 py-2.5"
+                      >
+                        {isEditingMem ? (
+                          <div className="space-y-2">
+                            <Textarea
+                              rows={2}
+                              aria-label="Edit approved memory"
+                              value={editingMemoryText}
+                              onChange={(e) => setEditingMemoryText(e.target.value)}
+                              className="bg-surface"
+                            />
+                            <div className="flex gap-2">
+                              <Button
+                                size="sm"
+                                disabled={!editingMemoryText.trim() || updateMemoryMut.isPending}
+                                onClick={() =>
+                                  updateMemoryMut.mutate({
+                                    memoryId: mem.id,
+                                    content: editingMemoryText.trim(),
+                                  })
+                                }
+                              >
+                                Save
+                              </Button>
+                              <Button size="sm" variant="ghost" onClick={() => setEditingMemoryId(null)}>
+                                Cancel
+                              </Button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <span className="min-w-0 flex-1 text-sm text-ink">{mem.content}</span>
+                            <div className="flex items-center gap-1.5">
+                              <Badge tone="tulsi">{cleanCategory(mem.category)}</Badge>
+                              <button
+                                type="button"
+                                aria-label={`Edit memory: ${mem.content}`}
+                                onClick={() => {
+                                  setEditingMemoryId(mem.id);
+                                  setEditingMemoryText(mem.content);
+                                }}
+                                className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-ink-muted hover:bg-surface hover:text-ink"
+                              >
+                                <Edit3 className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Delete memory: ${mem.content}`}
+                                onClick={() => deleteMemoryMut.mutate(mem.id)}
+                                className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-ink-muted hover:bg-surface hover:text-clay-red"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
             </div>
@@ -597,6 +687,7 @@ export function RelativeProfilePage() {
                           <div className="mt-2">
                             <button
                               type="button"
+                              aria-expanded={isOpen}
                               onClick={() => setExpandedSourceId(isOpen ? null : item.id)}
                               className="cursor-pointer text-xs font-medium text-tulsi hover:underline"
                             >
@@ -673,7 +764,17 @@ export function RelativeProfilePage() {
                       <p className="font-medium text-ink">{d.title}</p>
                       <span className="text-ink-muted">{formatShortDate(d.date_value)}</span>
                     </div>
-                    {d.days_until !== null && <Badge tone="neutral">{d.days_until}d</Badge>}
+                    <div className="flex items-center gap-1.5">
+                      {d.days_until !== null && <Badge tone="neutral">{d.days_until}d</Badge>}
+                      <button
+                        type="button"
+                        aria-label={`Delete date ${d.title}`}
+                        onClick={() => deleteDateMut.mutate(d.id)}
+                        className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-ink-muted hover:bg-surface hover:text-clay-red"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </li>
                 ))}
               </ul>

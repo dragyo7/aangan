@@ -1,13 +1,14 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useParams } from 'react-router-dom';
-import { CheckCircle2, Heart, PhoneCall, Smile, Volume2 } from 'lucide-react';
+import { CheckCircle2, Heart, PhoneCall, Smile, Square, Volume2 } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import type { ElderResponseType, PublicElderView, SynthesizeResponse } from '../types/api';
 
 export function ElderViewPage() {
   const { token } = useParams<{ token: string }>();
   const [data, setData] = useState<PublicElderView | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [replyError, setReplyError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   const [playing, setPlaying] = useState(false);
@@ -15,6 +16,14 @@ export function ElderViewPage() {
   const [replyText, setReplyText] = useState('');
   const [sentMessage, setSentMessage] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    return () => {
+      audioRef.current?.pause();
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -27,7 +36,7 @@ export function ElderViewPage() {
         if (active) setData(view);
       } catch (err) {
         if (active) {
-          setError(
+          setLoadError(
             err instanceof ApiError
               ? err.message
               : 'This link could not be opened. Please ask your family member to send a fresh link.'
@@ -42,8 +51,19 @@ export function ElderViewPage() {
     };
   }, [token]);
 
+  const stopListening = () => {
+    audioRef.current?.pause();
+    audioRef.current = null;
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    setPlaying(false);
+  };
+
   const handleListen = async () => {
     if (!data || !token) return;
+    if (playing) {
+      stopListening();
+      return;
+    }
     setPlaying(true);
     setPlayNote(null);
     try {
@@ -54,6 +74,7 @@ export function ElderViewPage() {
       );
       if (tts.available && tts.audio_base64) {
         const audio = new Audio(`data:${tts.mime_type};base64,${tts.audio_base64}`);
+        audioRef.current = audio;
         audio.onended = () => setPlaying(false);
         audio.onerror = () => setPlaying(false);
         await audio.play();
@@ -82,6 +103,7 @@ export function ElderViewPage() {
   const sendReply = async (responseType: ElderResponseType, customText?: string) => {
     if (!token) return;
     setSending(true);
+    setReplyError(null);
     try {
       await api.post(
         `/api/v1/elder-links/public/${encodeURIComponent(token)}/reply`,
@@ -94,7 +116,11 @@ export function ElderViewPage() {
       setSentMessage('Your message has been sent warmly to your family!');
       setReplyText('');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not send your reply.');
+      if (err instanceof ApiError && err.status === 410) {
+        setLoadError(err.message);
+      } else {
+        setReplyError(err instanceof Error ? err.message : 'Could not send your reply.');
+      }
     } finally {
       setSending(false);
     }
@@ -114,12 +140,12 @@ export function ElderViewPage() {
     );
   }
 
-  if (error || !data) {
+  if (loadError || !data) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#faf7f1] p-6">
-        <div className="max-w-lg rounded-3xl border-2 border-[#cfc6b6] bg-white p-8 text-center">
+        <div role="alert" className="max-w-lg rounded-3xl border-2 border-[#cfc6b6] bg-white p-8 text-center">
           <h1 className="font-display text-3xl font-semibold text-[#1f2420]">Link unavailable</h1>
-          <p className="mt-4 text-xl leading-relaxed text-[#434c44]">{error}</p>
+          <p className="mt-4 text-xl leading-relaxed text-[#434c44]">{loadError}</p>
         </div>
       </div>
     );
@@ -146,11 +172,11 @@ export function ElderViewPage() {
           <button
             type="button"
             onClick={handleListen}
-            disabled={playing}
-            className="mt-7 flex min-h-[64px] w-full cursor-pointer items-center justify-center gap-3 rounded-2xl bg-[#2f5a45] px-6 py-4 text-xl font-semibold text-white transition-colors hover:bg-[#244736] disabled:opacity-70"
+            aria-pressed={playing}
+            className="mt-7 flex min-h-[64px] w-full cursor-pointer items-center justify-center gap-3 rounded-2xl bg-[#2f5a45] px-6 py-4 text-xl font-semibold text-white transition-colors hover:bg-[#244736]"
           >
-            <Volume2 className="h-7 w-7" />
-            {playing ? 'Listening...' : 'Listen to this message'}
+            {playing ? <Square className="h-6 w-6 fill-current" /> : <Volume2 className="h-7 w-7" />}
+            {playing ? 'Stop listening' : 'Listen to this message'}
           </button>
           {playNote && <p className="mt-3 text-center text-base text-[#434c44]">{playNote}</p>}
         </section>
@@ -160,6 +186,15 @@ export function ElderViewPage() {
           <h2 className="font-display mb-5 text-center text-3xl font-semibold">
             Tap to send a reply
           </h2>
+
+          {replyError && (
+            <div
+              role="alert"
+              className="mb-5 rounded-2xl border-2 border-[#9f2f2f]/30 bg-[#fae8e8] p-4 text-lg font-medium text-[#9f2f2f]"
+            >
+              {replyError}
+            </div>
+          )}
 
           {sentMessage && (
             <div

@@ -25,7 +25,7 @@ export function DashboardPage() {
   const { user } = useAuth();
   const qc = useQueryClient();
 
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['dashboard'],
     queryFn: () => api.get<DashboardData>('/api/v1/dashboard'),
   });
@@ -52,8 +52,13 @@ export function DashboardPage() {
 
   if (error || !data) {
     return (
-      <Card className="p-6 text-center text-sm text-clay-red">
-        Could not load your dashboard. Please check that the API server is running and try again.
+      <Card role="alert" className="p-8 text-center">
+        <p className="text-sm text-clay-red">
+          Could not load your dashboard. Please check your connection and try again.
+        </p>
+        <Button className="mt-4" variant="outline" onClick={() => void refetch()}>
+          Retry
+        </Button>
       </Card>
     );
   }
@@ -189,6 +194,7 @@ export function DashboardPage() {
                           variant="ghost"
                           onClick={() => completeReminder.mutate(rem.id)}
                           disabled={completeReminder.isPending}
+                          aria-label={`Mark reminder for ${rem.relative_name ?? 'relative'} contacted`}
                           title="Mark contacted"
                         >
                           <CheckCircle2 className="h-4 w-4 text-tulsi" />
