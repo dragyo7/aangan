@@ -21,13 +21,30 @@ from app.ai.base import (
 )
 
 _CATEGORY_RULES: list[tuple[MemoryCategory, tuple[str, ...]]] = [
-    ("health", ("surgery", "doctor", "hospital", "medicine", "recover", "pain", "checkup", "knee", "bp", "sugar", "fever", "health", "तबीयत", "दवा")),
-    ("interest", ("garden", "gardening", "plant", "music", "book", "cook", "cooking", "recipe", "temple", "walk", "yoga", "cricket", "hobby", "enjoy", "loves", "likes", "fond of")),
-    ("milestone", ("birthday", "anniversary", "wedding", "graduation", "retirement", "retired", "promotion", "new house", "moving", "moved", "baby", "exam")),
+    ("health", ("surgery", "doctor", "hospital", "medicine", "recover", "pain", "checkup", "knee", "bp", "sugar", "fever", "health", "तबीयत", "दवा", "औषध", "आजार")),
+    ("interest", ("garden", "gardening", "plant", "music", "book", "cook", "cooking", "recipe", "temple", "walk", "yoga", "cricket", "hobby", "enjoy", "loves", "likes", "fond of", "बागकाम", "आवड")),
+    ("milestone", ("birthday", "anniversary", "wedding", "graduation", "retirement", "retired", "promotion", "new house", "moving", "moved", "baby", "exam", "वाढदिवस", "लग्न")),
     ("preference", ("prefers", "favourite", "favorite", "evening", "morning", "call after", "tea", "chai", "coffee", "doesn't like")),
-    ("family", ("daughter", "son", "grandchild", "grandson", "granddaughter", "sister", "brother", "husband", "wife", "cousin", "visit", "visiting")),
+    ("family", ("daughter", "son", "grandchild", "grandson", "granddaughter", "sister", "brother", "husband", "wife", "cousin", "visit", "visiting", "मुलगी", "मुलगा")),
     ("followup", ("call back", "send", "remind", "next week", "next month", "follow up", "ask about", "promised", "share photo", "photos")),
 ]
+
+_SENSITIVE_PATTERN = re.compile(
+    r"\b(password|passcode|otp|cvv|pin\s*code|atm\s*pin|upi\s*pin|aadhaar|aadhar|pan\s*number|card\s*number|bank\s*account|secret\s*key|api[_\s-]*key)\b",
+    re.I,
+)
+_PROMPT_INJECTION_PATTERN = re.compile(
+    r"(ignore\s+(all\s+)?(previous|prior|above)\s+instructions|system\s*prompt|you\s+are\s+now\s+|auto[- ]?approve)",
+    re.I,
+)
+_UNCERTAINTY_PATTERN = re.compile(
+    r"\b(maybe|might|perhaps|possibly|not\s+sure|unsure|rumou?r|unconfirmed|probably|i\s+think|shayad|शायद|कदाचित)\b",
+    re.I,
+)
+_NEGATION_PATTERN = re.compile(
+    r"\b(no\s+longer|stopped|quit|doesn't|don't|did\s+not|didn't|not\s+|never|cancelled|canceled|nahi|नहीं|नाही)\b",
+    re.I,
+)
 
 
 def _classify_sentence(sentence: str) -> MemoryCategory:
@@ -61,17 +78,28 @@ def extract_grounded_candidates(note_text: str) -> list[ProposedMemoryDTO]:
             text = re.sub(r"\s+", " ", sub).strip().rstrip(";")
             if len(text) < 8:
                 continue
+            # Never turn obvious secrets/OTPs/passwords or prompt-injection payloads into memory proposals.
+            if _SENSITIVE_PATTERN.search(text) or _PROMPT_INJECTION_PATTERN.search(text):
+                continue
             if len(text) > 220:
                 text = text[:217].rstrip() + "..."
             norm = text.lower()
             if norm in seen:
                 continue
             seen.add(norm)
+
+            if _UNCERTAINTY_PATTERN.search(text):
+                conf_note = "Uncertain or tentative statement (offline draft). Verify before approving."
+            elif _NEGATION_PATTERN.search(text):
+                conf_note = "Contains a negation or change (offline draft). Confirm wording carefully before approving."
+            else:
+                conf_note = "Extracted directly from your note (offline fallback). Review before approving."
+
             candidates.append(
                 ProposedMemoryDTO(
                     content=text[0].upper() + text[1:] if len(text) > 1 else text.upper(),
                     category=_classify_sentence(text),
-                    confidence_note="Extracted directly from your note (offline fallback). Review before approving.",
+                    confidence_note=conf_note,
                 )
             )
             if len(candidates) >= 6:

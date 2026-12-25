@@ -50,7 +50,7 @@ def compute_reminder_flags(next_due_at: datetime, is_paused: bool, now: datetime
 
 
 def days_until_date(target_date: date, is_recurring_yearly: bool, today: date | None = None) -> int:
-    ref = today or date.today()
+    ref = today or datetime.now(timezone.utc).date()
     if not is_recurring_yearly:
         return (target_date - ref).days
     try:

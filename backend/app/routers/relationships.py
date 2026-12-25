@@ -62,6 +62,23 @@ def create_relationship(
     if existing:
         return RelationshipEdgeOut.model_validate(existing)
 
+    if body.relation_type == "parent":
+        reverse_parent = (
+            db.query(RelationshipEdge)
+            .filter(
+                RelationshipEdge.owner_id == user.user_id,
+                RelationshipEdge.from_relative_id == body.to_relative_id,
+                RelationshipEdge.to_relative_id == body.from_relative_id,
+                RelationshipEdge.relation_type == "parent",
+            )
+            .first()
+        )
+        if reverse_parent:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Cycle rejected: the second person is already recorded as a parent of the first.",
+            )
+
     if body.relation_type in ("spouse", "sibling"):
         reverse = (
             db.query(RelationshipEdge)

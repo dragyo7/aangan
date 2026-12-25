@@ -7,6 +7,7 @@ import json
 import secrets
 import time
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Annotated
 
 import httpx
@@ -16,15 +17,20 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
 from app.database import get_db
-from app.models import FamilySpace, LocalUser
+from app.models import FamilySpace, LocalUser, RevokedToken
 
 bearer_scheme = HTTPBearer(auto_error=False)
+
+LOCAL_JWT_ISSUER = "aangan-local-api"
+LOCAL_JWT_AUDIENCE = "aangan-authenticated"
 
 
 @dataclass(frozen=True)
 class AuthenticatedUser:
     user_id: str
     email: str | None = None
+    jti: str | None = None
+    exp: int | None = None
 
 
 def _b64url_encode(raw: bytes) -> str:
@@ -59,7 +65,11 @@ def create_hs256_jwt(payload: dict, secret: str, expire_hours: int) -> str:
     now = int(time.time())
     body = {
         **payload,
+        "jti": secrets.token_urlsafe(24),
+        "iss": payload.get("iss", LOCAL_JWT_ISSUER),
+        "aud": payload.get("aud", LOCAL_JWT_AUDIENCE),
         "iat": now,
+        "nbf": now,
         "exp": now + expire_hours * 3600,
     }
     header_b64 = _b64url_encode(json.dumps({"alg": "HS256", "typ": "JWT"}, separators=(",", ":")).encode())
@@ -69,20 +79,64 @@ def create_hs256_jwt(payload: dict, secret: str, expire_hours: int) -> str:
     return f"{header_b64}.{payload_b64}.{_b64url_encode(sig)}"
 
 
-def decode_hs256_jwt(token: str, secret: str) -> dict:
+def decode_hs256_jwt(
+    token: str,
+    secret: str,
+    *,
+    expected_issuer: str | None = None,
+    expected_audience: str | None = None,
+) -> dict:
     parts = token.split(".")
     if len(parts) != 3:
         raise ValueError("Malformed token")
     header_b64, payload_b64, sig_b64 = parts
+
+    # Strict algorithm pinning — reject alg=none or any non-HS256 header.
+    try:
+        header = json.loads(_b64url_decode(header_b64).decode("utf-8"))
+    except Exception as exc:
+        raise ValueError("Malformed JWT header") from exc
+    if not isinstance(header, dict) or header.get("alg") != "HS256":
+        raise ValueError("Unsupported JWT algorithm")
+    typ = header.get("typ")
+    if typ is not None and str(typ).upper() != "JWT":
+        raise ValueError("Invalid JWT type")
+
     signing_input = f"{header_b64}.{payload_b64}".encode("ascii")
     expected_sig = hmac.new(secret.encode("utf-8"), signing_input, hashlib.sha256).digest()
-    actual_sig = _b64url_decode(sig_b64)
+    try:
+        actual_sig = _b64url_decode(sig_b64)
+    except Exception as exc:
+        raise ValueError("Malformed token signature") from exc
     if not hmac.compare_digest(expected_sig, actual_sig):
         raise ValueError("Invalid token signature")
-    payload = json.loads(_b64url_decode(payload_b64).decode("utf-8"))
+
+    try:
+        payload = json.loads(_b64url_decode(payload_b64).decode("utf-8"))
+    except Exception as exc:
+        raise ValueError("Malformed JWT payload") from exc
+    if not isinstance(payload, dict):
+        raise ValueError("Invalid JWT payload")
+
+    now = int(time.time())
     exp = payload.get("exp")
-    if exp is None or int(exp) < int(time.time()):
+    if not isinstance(exp, (int, float)) or int(exp) <= now:
         raise ValueError("Token expired")
+    nbf = payload.get("nbf")
+    if nbf is not None and (not isinstance(nbf, (int, float)) or int(nbf) > now + 30):
+        raise ValueError("Token not yet valid")
+
+    if expected_issuer is not None and payload.get("iss") != expected_issuer:
+        raise ValueError("Invalid token issuer")
+
+    if expected_audience is not None:
+        aud = payload.get("aud")
+        aud_ok = (isinstance(aud, str) and aud == expected_audience) or (
+            isinstance(aud, list) and expected_audience in aud
+        )
+        if not aud_ok:
+            raise ValueError("Invalid token audience")
+
     return payload
 
 
@@ -90,7 +144,34 @@ def hash_elder_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-def ensure_family_space(db: Session, user_id: str, display_name: str, family_name: str = "Our Aangan", preferred_language: str = "en-IN") -> FamilySpace:
+def hash_jti(jti: str) -> str:
+    return hashlib.sha256(jti.encode("utf-8")).hexdigest()
+
+
+def revoke_local_token(db: Session, jti: str | None, exp: int | None) -> None:
+    if not jti or not exp:
+        return
+    jti_digest = hash_jti(jti)
+    existing = db.query(RevokedToken).filter(RevokedToken.jti_hash == jti_digest).first()
+    if existing is None:
+        db.add(
+            RevokedToken(
+                jti_hash=jti_digest,
+                expires_at=datetime.fromtimestamp(int(exp), tz=timezone.utc),
+            )
+        )
+    # Opportunistic pruning of expired revocations keeps the table bounded.
+    db.query(RevokedToken).filter(RevokedToken.expires_at < datetime.now(timezone.utc)).delete()
+    db.commit()
+
+
+def ensure_family_space(
+    db: Session,
+    user_id: str,
+    display_name: str,
+    family_name: str = "Our Aangan",
+    preferred_language: str = "en-IN",
+) -> FamilySpace:
     space = db.query(FamilySpace).filter(FamilySpace.owner_id == user_id).first()
     if space is None:
         space = FamilySpace(
@@ -109,8 +190,14 @@ def ensure_family_space(db: Session, user_id: str, display_name: str, family_nam
 def _verify_supabase_token(token: str, settings: Settings) -> AuthenticatedUser:
     # Fast local verification if SUPABASE_JWT_SECRET is provided.
     if settings.supabase_jwt_secret:
+        expected_iss = f"{settings.supabase_url.rstrip('/')}/auth/v1" if settings.supabase_url else None
         try:
-            payload = decode_hs256_jwt(token, settings.supabase_jwt_secret)
+            payload = decode_hs256_jwt(
+                token,
+                settings.supabase_jwt_secret,
+                expected_issuer=expected_iss,
+                expected_audience="authenticated",
+            )
             sub = payload.get("sub")
             if not sub:
                 raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid Supabase token.")
@@ -160,12 +247,26 @@ def get_current_user(
         return _verify_supabase_token(token, settings)
 
     try:
-        payload = decode_hs256_jwt(token, settings.local_jwt_secret)
+        payload = decode_hs256_jwt(
+            token,
+            settings.local_jwt_secret,
+            expected_issuer=LOCAL_JWT_ISSUER,
+            expected_audience=LOCAL_JWT_AUDIENCE,
+        )
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired session token.",
         ) from exc
+
+    jti = payload.get("jti")
+    if isinstance(jti, str):
+        revoked = db.query(RevokedToken).filter(RevokedToken.jti_hash == hash_jti(jti)).first()
+        if revoked is not None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Session has been signed out.",
+            )
 
     user_id = payload.get("sub")
     if not user_id:
@@ -173,4 +274,9 @@ def get_current_user(
     user = db.query(LocalUser).filter(LocalUser.id == user_id).first()
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Account no longer exists.")
-    return AuthenticatedUser(user_id=user.id, email=user.email)
+    return AuthenticatedUser(
+        user_id=user.id,
+        email=user.email,
+        jti=jti if isinstance(jti, str) else None,
+        exp=int(payload["exp"]),
+    )

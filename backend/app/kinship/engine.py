@@ -147,6 +147,19 @@ def derive_kinship(
             override_label=override,
         )
 
+    # Track edge-type conflicts between any pair of relatives (e.g. parent + spouse).
+    pair_types: dict[frozenset[str], set[str]] = {}
+    parents_of: dict[str, set[str]] = {pid: set() for pid in people}
+    children_of: dict[str, set[str]] = {pid: set() for pid in people}
+    for e in edges:
+        if e.from_id not in people or e.to_id not in people or e.from_id == e.to_id:
+            continue
+        key = frozenset((e.from_id, e.to_id))
+        pair_types.setdefault(key, set()).add(e.relation_type)
+        if e.relation_type == "parent":
+            parents_of[e.to_id].add(e.from_id)
+            children_of[e.from_id].add(e.to_id)
+
     adj = _build_adjacency(people, edges)
 
     # Prefer shorter canonical paths; break ties by preferring fewer 'S' hops
@@ -207,12 +220,42 @@ def derive_kinship(
         f"{path_names[idx + 1]} ({STEP_WORDS.get(st, st)})" for idx, st in enumerate(steps)
     )
     explanation = f"Path from {people[from_id].full_name}: {human_chain}."
-    if term.confidence == "ambiguous":
+    english_label = term.english
+    indian_label = term.indian
+    confidence = term.confidence
+
+    # Detect half-siblings explicitly when both siblings have 2 recorded parents
+    # and share exactly 1 of them.
+    if steps == ["B"]:
+        pa = parents_of.get(from_id, set())
+        pb = parents_of.get(to_id, set())
+        shared = pa & pb
+        if len(shared) == 1 and len(pa) >= 2 and len(pb) >= 2:
+            if target.gender == "male":
+                english_label = "Half-Brother"
+            elif target.gender == "female":
+                english_label = "Half-Sister"
+            else:
+                english_label = "Half-Sibling"
+            confidence = "partial"
+            explanation += " They share one recorded parent and have distinct second parents."
+
+    # Detect conflicting relationship edges on any hop along the chosen path.
+    has_conflict = False
+    for idx in range(len(nodes) - 1):
+        etypes = pair_types.get(frozenset((nodes[idx], nodes[idx + 1])), set())
+        if len(etypes) > 1:
+            has_conflict = True
+            break
+    if has_conflict:
+        confidence = "ambiguous"
+        explanation += " Conflicting relationship edges exist along this path; please review connections in the tree."
+
+    if term.confidence == "ambiguous" and not has_conflict:
         explanation += " Add gender or clearer parent links for a more exact label."
 
     # Check if there are genuinely conflicting distinct canonical step shapes of equal length.
     distinct_shapes = {tuple(_canonicalize_steps(s, n)[0]) for s, n in candidates}
-    confidence = term.confidence
     if len(distinct_shapes) > 1 and confidence == "exact":
         confidence = "partial"
         explanation += " Multiple valid paths exist; showing the most direct one."
@@ -222,20 +265,20 @@ def derive_kinship(
             from_relative_id=from_id,
             to_relative_id=to_id,
             english_label=override,
-            indian_label=term.indian,
+            indian_label=indian_label,
             side=term.side,
             confidence="override",
             path_steps=steps,
             path_names=path_names,
-            explanation=f"User override applied. Derived path: {term.english}. {explanation}",
+            explanation=f"User override applied. Derived path: {english_label}. {explanation}",
             override_label=override,
         )
 
     return KinshipResult(
         from_relative_id=from_id,
         to_relative_id=to_id,
-        english_label=term.english,
-        indian_label=term.indian,
+        english_label=english_label,
+        indian_label=indian_label,
         side=term.side,
         confidence=confidence,
         path_steps=steps,
@@ -257,6 +300,19 @@ def compute_generations(
     people = {p.id: p for p in people_list}
     if not people:
         return {}
+    # Track edge-type conflicts between any pair of relatives (e.g. parent + spouse).
+    pair_types: dict[frozenset[str], set[str]] = {}
+    parents_of: dict[str, set[str]] = {pid: set() for pid in people}
+    children_of: dict[str, set[str]] = {pid: set() for pid in people}
+    for e in edges:
+        if e.from_id not in people or e.to_id not in people or e.from_id == e.to_id:
+            continue
+        key = frozenset((e.from_id, e.to_id))
+        pair_types.setdefault(key, set()).add(e.relation_type)
+        if e.relation_type == "parent":
+            parents_of[e.to_id].add(e.from_id)
+            children_of[e.from_id].add(e.to_id)
+
     adj = _build_adjacency(people, edges)
     gen: dict[str, int] = {}
 

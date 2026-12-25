@@ -56,9 +56,10 @@ def main() -> None:
         # 3. Verify Relatives list & open Kamla Sharma's Preparation Card
         page.get_by_role("link", name="Family", exact=True).click()
         page.wait_for_url("**/relatives")
+        expect(page.get_by_role("heading", name="Family", exact=True)).to_be_visible(timeout=10000)
         page.get_by_text("Kamla Sharma").first.click()
         page.wait_for_url("**/relatives/**")
-        expect(page.get_by_text("Conversation Preparation Card")).to_be_visible()
+        expect(page.get_by_text("Conversation Preparation Card")).to_be_visible(timeout=10000)
         expect(page.get_by_text("Paternal Grandmother")).to_be_visible()
 
         # 4. Write post-call note -> propose memories -> approve edited memory
@@ -105,11 +106,15 @@ def main() -> None:
         # 6. Verify Reminders page & Delete a relative cleanly
         page.get_by_role("link", name="Reminders", exact=True).click()
         page.wait_for_url("**/reminders")
+        expect(page.get_by_role("heading", name="Reminders", exact=True)).to_be_visible(timeout=10000)
         expect(page.get_by_text("Check on Dadi ji's knee recovery")).to_be_visible()
 
         page.get_by_role("link", name="Family", exact=True).click()
+        page.wait_for_url("**/relatives")
+        expect(page.get_by_role("heading", name="Family", exact=True)).to_be_visible(timeout=10000)
         page.get_by_text("Ananya Sharma").first.click()
         page.wait_for_url("**/relatives/**")
+        expect(page.get_by_role("heading", name="Ananya Sharma")).to_be_visible(timeout=10000)
         page.get_by_role("button", name="Delete relative").click()
         page.get_by_role("button", name="Delete permanently").click()
         page.wait_for_url("**/relatives")

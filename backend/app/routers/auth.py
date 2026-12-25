@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.auth import (
@@ -11,8 +11,10 @@ from app.auth import (
     ensure_family_space,
     get_current_user,
     hash_password,
+    revoke_local_token,
     verify_password,
 )
+from app.security import client_ip, rate_limiter
 from app.config import Settings, get_settings
 from app.database import get_db
 from app.models import FamilySpace, LocalUser, Relative
@@ -48,9 +50,11 @@ def get_auth_config(settings: Annotated[Settings, Depends(get_settings)]) -> Aut
 @router.post("/register", response_model=AuthSessionOut, status_code=status.HTTP_201_CREATED)
 def register(
     body: RegisterIn,
+    request: Request,
     db: Annotated[Session, Depends(get_db)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> AuthSessionOut:
+    rate_limiter.check(f"auth:register:{client_ip(request)}", limit=20, window_seconds=60)
     if settings.auth_mode.lower() != "local":
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -104,9 +108,11 @@ def register(
 @router.post("/login", response_model=AuthSessionOut)
 def login(
     body: LoginIn,
+    request: Request,
     db: Annotated[Session, Depends(get_db)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> AuthSessionOut:
+    rate_limiter.check(f"auth:login:{client_ip(request)}", limit=20, window_seconds=60)
     if settings.auth_mode.lower() != "local":
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -132,8 +138,13 @@ def login(
 
 
 @router.post("/logout")
-def logout() -> dict[str, str]:
-    # Stateless JWT logout; frontend clears persisted token.
+def logout(
+    user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> dict[str, str]:
+    if settings.auth_mode.lower() == "local":
+        revoke_local_token(db, user.jti, user.exp)
     return {"status": "signed_out"}
 
 

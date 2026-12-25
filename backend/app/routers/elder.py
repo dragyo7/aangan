@@ -4,7 +4,7 @@ import secrets
 from datetime import timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy.orm import Session
 
 from app.ai import get_ai_provider
@@ -13,6 +13,9 @@ from app.config import Settings, get_settings
 from app.database import get_db
 from app.models import ElderLink, ElderResponse, Relative, TimelineEvent
 from app.routers.helpers import get_owned_relative, utcnow
+from app.security import client_ip, rate_limiter
+
+MAX_REPLIES_PER_LINK = 25
 from app.schemas import (
     ElderLinkCreatedOut,
     ElderLinkCreateIn,
@@ -57,7 +60,10 @@ def _to_link_out(link: ElderLink, rel_name: str | None = None) -> ElderLinkOut:
 
 
 def _get_active_public_link(db: Session, token: str) -> tuple[ElderLink, Relative]:
-    token_hash = hash_elder_token(token.strip())
+    cleaned = token.strip()
+    if len(cleaned) < 20 or len(cleaned) > 128:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="This link is invalid or has been removed.")
+    token_hash = hash_elder_token(cleaned)
     link = db.query(ElderLink).filter(ElderLink.token_hash == token_hash).first()
     if link is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="This link is invalid or has been removed.")
@@ -144,9 +150,11 @@ def revoke_elder_link(
 @router.get("/public/{token}", response_model=PublicElderViewOut)
 def public_view_elder_link(
     token: str,
+    request: Request,
     db: Annotated[Session, Depends(get_db)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> PublicElderViewOut:
+    rate_limiter.check(f"elder:view:{client_ip(request)}", limit=30, window_seconds=60)
     link, rel = _get_active_public_link(db, token)
     link.last_accessed_at = utcnow()
     db.commit()
@@ -167,9 +175,17 @@ def public_view_elder_link(
 def public_submit_elder_reply(
     token: str,
     body: PublicElderReplyIn,
+    request: Request,
     db: Annotated[Session, Depends(get_db)],
 ) -> ElderResponseOut:
+    rate_limiter.check(f"elder:reply:{client_ip(request)}", limit=10, window_seconds=60)
     link, rel = _get_active_public_link(db, token)
+    existing_replies = db.query(ElderResponse).filter(ElderResponse.elder_link_id == link.id).count()
+    if existing_replies >= MAX_REPLIES_PER_LINK:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="This link has reached its reply limit. Please call your family directly.",
+        )
     if body.response_type == "message" and not (body.message and body.message.strip()):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Please enter a short message or tap a quick button.")
 
@@ -210,9 +226,11 @@ def public_submit_elder_reply(
 async def public_elder_tts(
     token: str,
     body: PublicElderTtsIn,
+    request: Request,
     db: Annotated[Session, Depends(get_db)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> SynthesizeOut:
+    rate_limiter.check(f"elder:tts:{client_ip(request)}", limit=6, window_seconds=60)
     link, _rel = _get_active_public_link(db, token)
     provider = get_ai_provider(settings)
     # Synthesize ONLY the message explicitly written for this elder link.

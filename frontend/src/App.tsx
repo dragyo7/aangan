@@ -1,17 +1,20 @@
-import { type ReactNode } from 'react';
+import { lazy, Suspense, type ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from './lib/auth';
 import { Layout } from './components/Layout';
-import { AuthPage } from './pages/AuthPage';
-import { OnboardingPage } from './pages/OnboardingPage';
-import { DashboardPage } from './pages/DashboardPage';
-import { RelativesPage } from './pages/RelativesPage';
-import { RelativeProfilePage } from './pages/RelativeProfilePage';
-import { FamilyTreePage } from './pages/FamilyTreePage';
-import { RemindersPage } from './pages/RemindersPage';
-import { SettingsPage } from './pages/SettingsPage';
-import { ElderViewPage } from './pages/ElderViewPage';
+
+// Route-level code splitting keeps the initial JS bundle small and isolates
+// @xyflow/react solely to the /tree chunk.
+const AuthPage = lazy(() => import('./pages/AuthPage').then((m) => ({ default: m.AuthPage })));
+const OnboardingPage = lazy(() => import('./pages/OnboardingPage').then((m) => ({ default: m.OnboardingPage })));
+const DashboardPage = lazy(() => import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })));
+const RelativesPage = lazy(() => import('./pages/RelativesPage').then((m) => ({ default: m.RelativesPage })));
+const RelativeProfilePage = lazy(() => import('./pages/RelativeProfilePage').then((m) => ({ default: m.RelativeProfilePage })));
+const FamilyTreePage = lazy(() => import('./pages/FamilyTreePage').then((m) => ({ default: m.FamilyTreePage })));
+const RemindersPage = lazy(() => import('./pages/RemindersPage').then((m) => ({ default: m.RemindersPage })));
+const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
+const ElderViewPage = lazy(() => import('./pages/ElderViewPage').then((m) => ({ default: m.ElderViewPage })));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -21,6 +24,14 @@ const queryClient = new QueryClient({
     },
   },
 });
+
+function PageLoader() {
+  return (
+    <div className="aangan-surface flex min-h-[60vh] items-center justify-center text-sm text-ink-muted">
+      Loading...
+    </div>
+  );
+}
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { isLoading, user } = useAuth();
@@ -40,33 +51,35 @@ export function App() {
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <BrowserRouter>
-          <Routes>
-            <Route path="/auth" element={<AuthPage />} />
-            <Route path="/elder/:token" element={<ElderViewPage />} />
-            <Route
-              path="/onboarding"
-              element={
-                <RequireAuth>
-                  <OnboardingPage />
-                </RequireAuth>
-              }
-            />
-            <Route
-              element={
-                <RequireAuth>
-                  <Layout />
-                </RequireAuth>
-              }
-            >
-              <Route path="/" element={<DashboardPage />} />
-              <Route path="/relatives" element={<RelativesPage />} />
-              <Route path="/relatives/:id" element={<RelativeProfilePage />} />
-              <Route path="/tree" element={<FamilyTreePage />} />
-              <Route path="/reminders" element={<RemindersPage />} />
-              <Route path="/settings" element={<SettingsPage />} />
-            </Route>
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+          <Suspense fallback={<PageLoader />}>
+            <Routes>
+              <Route path="/auth" element={<AuthPage />} />
+              <Route path="/elder/:token" element={<ElderViewPage />} />
+              <Route
+                path="/onboarding"
+                element={
+                  <RequireAuth>
+                    <OnboardingPage />
+                  </RequireAuth>
+                }
+              />
+              <Route
+                element={
+                  <RequireAuth>
+                    <Layout />
+                  </RequireAuth>
+                }
+              >
+                <Route path="/" element={<DashboardPage />} />
+                <Route path="/relatives" element={<RelativesPage />} />
+                <Route path="/relatives/:id" element={<RelativeProfilePage />} />
+                <Route path="/tree" element={<FamilyTreePage />} />
+                <Route path="/reminders" element={<RemindersPage />} />
+                <Route path="/settings" element={<SettingsPage />} />
+              </Route>
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </Suspense>
         </BrowserRouter>
       </AuthProvider>
     </QueryClientProvider>

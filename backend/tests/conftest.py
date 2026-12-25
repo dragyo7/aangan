@@ -18,11 +18,13 @@ os.environ["SARVAM_API_KEY"] = ""
 from app.config import get_settings
 from app.database import Base, engine
 from app.main import create_app
+from app.security import rate_limiter
 
 
 @pytest.fixture(autouse=True)
 def reset_db():
     get_settings.cache_clear()
+    rate_limiter.reset()
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
     yield

@@ -61,8 +61,18 @@ async def _run_memory_proposals(
         note_text=note.content,
     )
 
+    existing_norms = {
+        m.content.strip().lower()
+        for m in db.query(Memory)
+        .filter(Memory.owner_id == owner_id, Memory.source_note_id == note.id)
+        .all()
+    }
     created_memories: list[Memory] = []
     for item in result.proposals:
+        norm = item.content.strip().lower()
+        if not norm or norm in existing_norms:
+            continue
+        existing_norms.add(norm)
         mem = Memory(
             owner_id=owner_id,
             relative_id=rel.id,

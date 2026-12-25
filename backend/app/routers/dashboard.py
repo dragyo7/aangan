@@ -53,7 +53,8 @@ def get_dashboard(
     not_recent = [
         r for r in non_self if r.last_contacted_at is None or ensure_utc(r.last_contacted_at) < cutoff
     ]
-    not_recent.sort(key=lambda r: ensure_utc(r.last_contacted_at) if r.last_contacted_at else utcnow() - timedelta(days=3650))
+    fallback_dt = now - timedelta(days=3650)
+    not_recent.sort(key=lambda r: ensure_utc(r.last_contacted_at) if r.last_contacted_at else fallback_dt)
     reconnect = [enrich_relative(db, user.user_id, r, people, edges, self_id) for r in not_recent[:6]]
 
     recent_note_rows = (
