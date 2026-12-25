@@ -20,7 +20,11 @@ def _build_engine(database_url: str) -> Engine:
             raw_path = database_url.split(":///", 1)[1]
             db_path = Path(raw_path)
             if db_path.parent and str(db_path.parent) not in ("", "."):
-                db_path.parent.mkdir(parents=True, exist_ok=True)
+                try:
+                    db_path.parent.mkdir(parents=True, exist_ok=True)
+                except OSError:
+                    # Read-only serverless filesystem fallback until DATABASE_URL (Postgres) is configured.
+                    database_url = "sqlite:////tmp/aangan.db"
         connect_args["check_same_thread"] = False
 
     engine = create_engine(
@@ -51,7 +55,10 @@ def init_db() -> None:
     # Ensure all ORM models are registered before create_all.
     import app.models  # noqa: F401
 
-    Base.metadata.create_all(bind=engine)
+    # On PostgreSQL (Supabase), schema & RLS are managed via supabase/migrations/.
+    # Auto-create tables only for local SQLite dev/test databases.
+    if settings.database_url.startswith("sqlite"):
+        Base.metadata.create_all(bind=engine)
 
 
 def get_db() -> Generator[Session, None, None]:

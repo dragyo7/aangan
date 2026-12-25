@@ -55,9 +55,10 @@ class Settings(BaseSettings):
         if not self.local_jwt_secret:
             # Ephemeral strong secret for local dev when none is configured in .env.
             self.local_jwt_secret = secrets.token_urlsafe(48)
-            _logger.warning(
-                "LOCAL_JWT_SECRET not set; using ephemeral secret. Local sessions will reset on restart."
-            )
+            if self.auth_mode.lower() == "local":
+                _logger.warning(
+                    "LOCAL_JWT_SECRET not set; using ephemeral secret. Local sessions will reset on restart."
+                )
         return self
 
     @property
