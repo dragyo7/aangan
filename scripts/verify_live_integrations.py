@@ -27,6 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
 
 import httpx
 from app.ai.sarvam import SarvamAIProvider
+from app.config import get_settings
 
 
 def _status(label: str, state: str, detail: str) -> None:
@@ -34,19 +35,30 @@ def _status(label: str, state: str, detail: str) -> None:
 
 
 async def check_sarvam(audio_path: str | None) -> int:
-    api_key = os.environ.get("SARVAM_API_KEY", "").strip()
+    settings = get_settings()
+    api_key = os.environ.get("SARVAM_API_KEY", "").strip() or settings.sarvam_api_key.strip()
     if not api_key:
-        _status("Sarvam AI", "BLOCKED", "SARVAM_API_KEY is not set in environment.")
+        _status("Sarvam AI", "BLOCKED", "SARVAM_API_KEY is not set in environment or .env.")
         return 0
 
-    provider = SarvamAIProvider(api_key=api_key, timeout_seconds=25.0)
+    provider = SarvamAIProvider(
+        api_key=api_key,
+        base_url=settings.sarvam_base_url,
+        stt_model=settings.sarvam_stt_model,
+        llm_model=settings.sarvam_llm_model,
+        tts_model=settings.sarvam_tts_model,
+        tts_speaker=settings.sarvam_tts_speaker,
+        translate_model=settings.sarvam_translate_model,
+        timeout_seconds=settings.sarvam_timeout_seconds,
+    )
     failures = 0
 
-    # 1. Sarvam 105B structured memory extraction (English, Hinglish, Marathi)
+    # 1. Sarvam 105B structured memory extraction (English, Hindi, Hinglish, Marathi)
     samples = {
         "english": "Kamla ji is recovering well from knee physiotherapy and enjoys tending marigold pots.",
+        "hindi": "दादी जी की घुटने की फिजियोथेरेपी अच्छी चल रही है और उन्हें सुबह गेंदे के पौधों की देखभाल पसंद है।",
         "hinglish": "Dadi ji ne bola ki BP checkup normal tha, aur kal unko Diwali photos bhejni hain.",
-        "marathi": "आजींना दररोज सकाळी बागकाम करायला आवडते आणि त्या संध्याकाळी ६ नंतर बोलणे पसंत करतात.",
+        "marathi": "आजींना दररोज सकाळी बागकाम करायला आवडते आणि त्यांनी तळलेले पदार्थ खाणे बंद केले आहे.",
     }
     for lang, note in samples.items():
         t0 = time.perf_counter()
@@ -57,6 +69,22 @@ async def check_sarvam(audio_path: str | None) -> int:
         else:
             failures += 1
             _status(f"Sarvam 105B ({lang})", "FAIL", f"{ms}ms, fell back to {res.provider}: {res.notice}")
+
+    # 1b. Sarvam 105B conversation starters
+    t0 = time.perf_counter()
+    st = await provider.generate_conversation_starters(
+        "Kamla Sharma",
+        "Dadi ji",
+        ["Recovering well from knee physiotherapy", "Enjoys tending marigold pots"],
+        ["Kamla Birthday (in 7 days)"],
+        ["Spoke after morning tea"],
+    )
+    ms = int((time.perf_counter() - t0) * 1000)
+    if st.is_ai_generated and st.starters:
+        _status("Sarvam 105B (starters)", "PASS", f"{ms}ms, {len(st.starters)} starters")
+    else:
+        failures += 1
+        _status("Sarvam 105B (starters)", "FAIL", f"{ms}ms, fell back to {st.provider}")
 
     # 2. Bulbul v4 Flash TTS
     t0 = time.perf_counter()

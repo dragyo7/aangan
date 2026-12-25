@@ -57,11 +57,31 @@ def test_sarvam_llm_memory_extraction_uses_v2_and_strict_schema():
     res = asyncio.run(provider.extract_memories("Kamla", "Dadi ji", "Recovering from knee surgery and enjoys gardening."))
     assert seen["url"] == "https://api.sarvam.ai/v2/chat/completions"
     assert seen["payload"]["model"] == "sarvam-105b"
-    assert seen["payload"]["response_format"]["type"] == "json_schema"
+    assert seen["payload"]["response_format"]["type"] == "json_object"
     assert res.is_ai_generated is True
     assert res.provider == "sarvam-105b"
     assert len(res.proposals) == 2
     assert res.proposals[0].category == "health"
+
+
+def test_sarvam_llm_handles_whitespace_json_keys_and_placeholder_items():
+    """Regression test for live sarvam-105b quirk returning padded keys or '...' placeholders."""
+    raw = (
+        '```json\n'
+        '{"memories": ['
+        '{"      content": "Kamla Sharma wants Diwali photos.", "category": "preference"},'
+        '{"content": "...", "category": "family"}'
+        ']}\n```'
+    )
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"choices": [{"message": {"content": raw}}]})
+
+    provider = SarvamAIProvider(api_key="test-key", transport=httpx.MockTransport(handler))
+    res = asyncio.run(provider.extract_memories("Kamla", "Dadi ji", "Wants Diwali photos."))
+    assert res.is_ai_generated is True
+    assert len(res.proposals) == 1
+    assert res.proposals[0].content == "Kamla Sharma wants Diwali photos."
 
 
 def test_sarvam_tts_uses_bulbul_v4_flash():

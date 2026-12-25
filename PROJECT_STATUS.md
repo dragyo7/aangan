@@ -1,19 +1,16 @@
 # Aangan — Project Status
 
-**Last Updated:** 2026-12-25 (Dedicated Supabase Staging Verified & Sarvam-Key-Ready)
-**Status:** **Sarvam-API-Key-Ready, Staging-Deployable MVP** *(NOT yet cleared for public production until live Sarvam, deployed HTTPS E2E, and Android device checks pass).*
+**Last Updated:** 2026-12-25 (Live Sarvam AI + Live Supabase Staging Verified)
+**Status:** **Live-Integrated Staging-Deployable MVP** *(all 4 Sarvam APIs + Supabase `aangan-staging` verified live; public HTTPS hosting deploy & physical Android testing remain).*
 
-## Connected Supabase Staging (`aangan-staging`)
-- **Project Ref:** `iztmnebiychpsbxcqvvp` (`ap-south-1`, `ACTIVE_HEALTHY`)
-- **URL:** `https://iztmnebiychpsbxcqvvp.supabase.co`
-- **Signing Algorithm:** `ES256` (live JWKS verified by `scripts/verify_live_integrations.py`)
-- **Migrations Applied:** `initial_schema`, `add_fk_indexes`
-- **RLS & Security:** 10/10 tables `rowsecurity = true`, 0 `anon` grants, 0 security advisors, 0 unindexed FK warnings, live 2-user RLS isolation & `ON DELETE CASCADE` passed.
-- **Unrelated projects:** `Agrichain` and `Healthcare AI Platform` were never modified.
-
-## Only Essential Remaining External Dependency
-- **`SARVAM_API_KEY`** (backend environment variable). All Sarvam endpoints (`saaras:v4`, `sarvam-105b`, `bulbul:v4-flash`, `sarvam-translate:v1`) have verified defaults, timeouts, retries, strict validation, and graceful fallbacks.
-- Hosting secrets for staging deploy: `DATABASE_URL` (from Supabase dashboard), `CORS_ORIGINS`, `PUBLIC_APP_URL` — template in `.env.staging.example`.
+## Live Verified External Services
+- **Supabase Staging (`aangan-staging`, `iztmnebiychpsbxcqvvp`, `ap-south-1`):** `initial_schema` + `add_fk_indexes` applied; 10/10 tables `rowsecurity = true`; 0 `anon` grants; 0 security advisors; 0 FK warnings; 2-user RLS + `ON DELETE CASCADE` verified live; `ES256` JWKS live verified.
+- **Sarvam AI (live via `.env`, key never committed or leaked):**
+  - `sarvam-105b` memory extraction (EN/HI/Hinglish/MR): **PASS** (`413–555ms`, Marathi negation preserved, prompt-injection/OTP stripped)
+  - `sarvam-105b` conversation starters: **PASS** (`724ms`)
+  - `bulbul:v4-flash` TTS (`hi-IN`/`mr-IN`/`en-IN`): **PASS** (`705–847ms`)
+  - `sarvam-translate:v1`: **PASS** (`843–937ms`)
+  - `saaras:v4` STT (roundtrip WAV): **PASS** (`598ms`, exact transcript)
 
 ## Key Documentation
 - [LIVE_INTEGRATION_REPORT.md](LIVE_INTEGRATION_REPORT.md)

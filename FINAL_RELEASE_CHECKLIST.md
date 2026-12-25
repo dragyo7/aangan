@@ -14,7 +14,9 @@ Categories: **Live Verified** | **Local** | **Mocked** | **Pending External**
 - [x] **[Mocked]** Sarvam AI adapter contracts (`saaras:v4`, `sarvam-105b`, `bulbul:v4-flash`, fallbacks) & EC/RSA JWKS tests passed.
 
 ## Remaining Gates (Required Before Public Production)
-- [ ] **[Pending External]** Provide `SARVAM_API_KEY` and run `python scripts/verify_live_integrations.py --audio <clip.wav>` to verify live English, Hinglish, Marathi extraction, TTS, translate, and STT.
+- [x] **[Live Verified]** Live `SARVAM_API_KEY` tests passed (English, Hindi, Hinglish, Marathi) for `sarvam-105b` (extraction + starters), `bulbul:v4-flash` TTS, `sarvam-translate:v1`, and `saaras:v4` STT — all sub-second (`413–843ms`).
+- [x] **[Live Verified]** Live full-stack Playwright E2E with real `SARVAM_API_KEY` active passed (`0` page errors, `AI Proposal · sarvam-105b` verified in UI).
+- [x] **[Local]** `npm audit --omit=dev` → `0` vulnerabilities; zero secret key leakage in `frontend/dist/`.
 - [ ] **[Pending External]** Set `DATABASE_URL` (from Supabase dashboard), `SARVAM_API_KEY`, `CORS_ORIGINS`, and `PUBLIC_APP_URL` on Render/Railway, deploy frontend to Vercel, and confirm `/health`.
 - [ ] **[Pending External]** Run `AANGAN_WEB_URL="https://<staging-frontend>" python tests/e2e/test_aangan_e2e.py` against the deployed HTTPS staging URL.
 - [ ] **[Pending External]** Connect an Android device and verify sign-in/out, mic allow/deny, ≤30s recording + discard, elder view playback/reply/revocation, PWA install, and account-switching cache isolation.
