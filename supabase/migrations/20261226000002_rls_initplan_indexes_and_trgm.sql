@@ -12,6 +12,7 @@ create policy "calendar_feeds_owner_all"
   using ((select auth.uid()) = owner_id)
   with check ((select auth.uid()) = owner_id);
 
+create schema if not exists extensions;
 create extension if not exists pg_trgm with schema extensions;
 
 create index if not exists ix_notes_relative_owner on public.conversation_notes (relative_id, owner_id);
