@@ -16,10 +16,13 @@ router = APIRouter(prefix="/memories", tags=["Memories & Proposals"])
 
 @router.get("", response_model=list[MemoryOut])
 def list_memories(
+    response: Response,
     user: Annotated[AuthenticatedUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
     relative_id: str | None = Query(default=None),
     status_filter: str | None = Query(default=None, alias="status"),
+    limit: int = Query(default=100, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
 ) -> list[MemoryOut]:
     q = db.query(Memory).filter(Memory.owner_id == user.user_id)
     if relative_id:
@@ -27,7 +30,8 @@ def list_memories(
         q = q.filter(Memory.relative_id == relative_id)
     if status_filter:
         q = q.filter(Memory.status == status_filter)
-    rows = q.order_by(Memory.created_at.desc()).all()
+    response.headers["X-Total-Count"] = str(q.count())
+    rows = q.order_by(Memory.created_at.desc()).offset(offset).limit(limit).all()
     return enrich_memories_batch(db, rows)
 
 

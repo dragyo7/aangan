@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   Bell,
@@ -15,6 +15,7 @@ import {
   MapPin,
   MessageCircle,
   Phone,
+  Printer,
   ShieldCheck,
   Sparkles,
   Trash2,
@@ -53,7 +54,7 @@ import {
 import { MemoryProposalList } from '../components/MemoryProposalList';
 import { RelativeFormDialog } from '../components/RelativeFormDialog';
 import { loadDraft, saveDraft } from '../lib/drafts';
-import { sourceLanguage, whatsappShareUrl } from '../lib/share';
+import { sourceLanguage, telUrl, whatsappRelativeUrl, whatsappShareUrl } from '../lib/share';
 import { VoiceRecorder } from '../components/VoiceRecorder';
 
 function MutationError({ error }: { error: Error | null }) {
@@ -67,11 +68,15 @@ function MutationError({ error }: { error: Error | null }) {
 
 export function RelativeProfilePage() {
   const { id } = useParams<{ id: string }>();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const qc = useQueryClient();
 
-  // Note composer state
-  const [noteContent, setNoteContent] = useState(() => loadDraft(id ?? ''));
+  // Note composer state (also accepts prefill from Android PWA Web Share Target)
+  const [noteContent, setNoteContent] = useState(() => {
+    const prefill = searchParams.get('prefill');
+    return prefill?.trim() ? prefill.trim() : loadDraft(id ?? '');
+  });
   const [noteSource, setNoteSource] = useState<'typed' | 'voice'>('typed');
   const [originalTranscript, setOriginalTranscript] = useState<string | null>(null);
   const [voiceDuration, setVoiceDuration] = useState<number | null>(null);
@@ -109,6 +114,7 @@ export function RelativeProfilePage() {
   const [editingMemoryId, setEditingMemoryId] = useState<string | null>(null);
   const [editingMemoryText, setEditingMemoryText] = useState('');
   const [profileError, setProfileError] = useState<string | null>(null);
+  const [keepsakeOpen, setKeepsakeOpen] = useState(false);
 
   useEffect(() => {
     if (id) saveDraft(id, noteContent);
@@ -120,11 +126,15 @@ export function RelativeProfilePage() {
     enabled: Boolean(id),
   });
 
-  const { data: timeline = [] } = useQuery({
-    queryKey: ['timeline', id],
-    queryFn: () => api.get<TimelineItem[]>(`/api/v1/relatives/${id}/timeline`),
+  const [timelineLimit, setTimelineLimit] = useState(50);
+
+  const { data: timelinePage, isFetching: timelineFetching } = useQuery({
+    queryKey: ['timeline', id, timelineLimit],
+    queryFn: () => api.getPage<TimelineItem>(`/api/v1/relatives/${id}/timeline?limit=${timelineLimit}&offset=0`),
     enabled: Boolean(id),
   });
+  const timeline = timelinePage?.items ?? [];
+  const totalTimeline = timelinePage?.totalCount ?? timeline.length;
 
   const { data: elderLinks = [] } = useQuery({
     queryKey: ['elder-links', id],
@@ -378,6 +388,26 @@ export function RelativeProfilePage() {
         <div className="flex flex-wrap gap-2">
           {!relative.is_self && (
             <>
+              {relative.phone && telUrl(relative.phone) && (
+                <a
+                  href={telUrl(relative.phone) ?? undefined}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-tulsi px-3 text-xs font-medium text-white hover:opacity-95"
+                >
+                  <Phone className="h-3.5 w-3.5" />
+                  Call
+                </a>
+              )}
+              {relative.phone && whatsappRelativeUrl(relative.phone) && (
+                <a
+                  href={whatsappRelativeUrl(relative.phone) ?? undefined}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-tulsi/30 bg-tulsi-soft/60 px-3 text-xs font-medium text-tulsi hover:bg-tulsi-soft"
+                >
+                  <MessageCircle className="h-3.5 w-3.5" />
+                  WhatsApp
+                </a>
+              )}
               <Button variant="outline" size="sm" onClick={() => contactedMut.mutate()}>
                 <CheckCircle2 className="h-4 w-4 text-tulsi" />
                 Mark contacted
@@ -402,6 +432,10 @@ export function RelativeProfilePage() {
               </Button>
             </>
           )}
+          <Button variant="outline" size="sm" onClick={() => setKeepsakeOpen(true)}>
+            <Printer className="h-4 w-4" />
+            Keepsake PDF
+          </Button>
           <Button variant="outline" size="sm" onClick={() => setEditOpen(true)}>
             <Edit3 className="h-4 w-4" />
             Edit
@@ -595,12 +629,29 @@ export function RelativeProfilePage() {
                 </Badge>
               </div>
               <ul className="space-y-2">
-                {prep.conversation_starters.map((s, idx) => (
-                  <li key={idx} className="text-sm text-ink">
-                    <span className="font-medium">&ldquo;{s.text}&rdquo;</span>
-                    <span className="ml-2 text-xs text-ink-muted">— {s.basis}</span>
-                  </li>
-                ))}
+                {prep.conversation_starters.map((s, idx) => {
+                  const waStarter = relative.phone ? whatsappRelativeUrl(relative.phone, s.text) : null;
+                  return (
+                    <li key={idx} className="flex flex-wrap items-start justify-between gap-2 text-sm text-ink">
+                      <div className="min-w-0 flex-1">
+                        <span className="font-medium">&ldquo;{s.text}&rdquo;</span>
+                        <span className="ml-2 text-xs text-ink-muted">— {s.basis}</span>
+                      </div>
+                      {waStarter && (
+                        <a
+                          href={waStarter}
+                          target="_blank"
+                          rel="noreferrer"
+                          aria-label={`Send starter on WhatsApp: ${s.text}`}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-tulsi/25 bg-surface px-2 py-1 text-[11px] font-medium text-tulsi hover:bg-tulsi-soft/60"
+                        >
+                          <MessageCircle className="h-3 w-3" />
+                          Send
+                        </a>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
               {prep.ai_notice && (
                 <p className="mt-2.5 text-[11px] text-ink-muted">{prep.ai_notice}</p>
@@ -752,6 +803,21 @@ export function RelativeProfilePage() {
                   );
                 })}
               </ol>
+            )}
+            {timeline.length < totalTimeline && (
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-xs text-ink-muted">
+                <span>
+                  Showing {timeline.length} of {totalTimeline} events
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={timelineFetching}
+                  onClick={() => setTimelineLimit((n) => n + 50)}
+                >
+                  {timelineFetching ? 'Loading...' : 'Load more activity'}
+                </Button>
+              </div>
             )}
           </Card>
         </div>
@@ -922,6 +988,62 @@ export function RelativeProfilePage() {
       </Dialog>
 
       {/* Add Important Date Dialog */}
+      <Dialog open={keepsakeOpen} onOpenChange={setKeepsakeOpen} title="Family Keepsake Booklet" description="A calm printable summary of approved memories and important dates. Generated 100% in your browser.">
+        <div id="keepsake-print-area" className="space-y-4 rounded-2xl border border-line-strong bg-ivory p-6">
+          <div className="border-b border-line pb-4 text-center">
+            <img src="/favicon.svg" alt="Aangan" className="mx-auto mb-2 h-10 w-10 rounded-xl" />
+            <h3 className="font-display text-3xl font-semibold text-ink">{relative.full_name}</h3>
+            <p className="mt-0.5 text-sm font-medium text-tulsi">{relationshipDisplay(relative)}</p>
+            {relative.city && <p className="mt-0.5 text-xs text-ink-muted">{relative.city}</p>}
+            {kinship?.explanation && !relative.is_self && (
+              <p className="mt-2 text-xs text-ink-muted">{kinship.explanation}</p>
+            )}
+          </div>
+
+          {prep.approved_memories.length > 0 && (
+            <div>
+              <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-tulsi">
+                Cherished Approved Memories
+              </h4>
+              <ul className="space-y-2 text-sm text-ink">
+                {prep.approved_memories.map((m) => (
+                  <li key={m.id} className="rounded-lg border border-line bg-surface px-3 py-2">
+                    <span>{m.content}</span>
+                    <span className="ml-2 text-[11px] text-ink-muted">({cleanCategory(m.category)})</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {prep.important_dates.length > 0 && (
+            <div>
+              <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-terracotta">
+                Important Dates
+              </h4>
+              <ul className="grid gap-1.5 text-xs text-ink sm:grid-cols-2">
+                {prep.important_dates.map((d) => (
+                  <li key={d.id} className="rounded-lg bg-surface px-3 py-1.5">
+                    <strong>{d.title}</strong> — {formatShortDate(d.date_value)}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <p className="pt-2 text-center text-[11px] text-ink-muted">
+            Prepared privately with Aangan · The little things that keep us close.
+          </p>
+        </div>
+        <div className="no-print mt-4 flex justify-end gap-2">
+          <Button variant="ghost" onClick={() => setKeepsakeOpen(false)}>Close</Button>
+          <Button onClick={() => window.print()}>
+            <Printer className="h-4 w-4" />
+            Print / Save PDF
+          </Button>
+        </div>
+      </Dialog>
+
       <Dialog open={dateOpen} onOpenChange={setDateOpen} title="Add important date">
         <form
           onSubmit={(e) => {

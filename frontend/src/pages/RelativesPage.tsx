@@ -1,17 +1,33 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
-import { MapPin, Network, Plus, Search, Sparkles, Users } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { MapPin, Network, Plus, Search, Sparkles, Upload, Users, X } from 'lucide-react';
 import { api } from '../lib/api';
+import { parseVcfContacts, type ParsedContact } from '../lib/vcard';
 import type { Gender, Relative } from '../types/api';
 import { formatRelativeDate, languageLabel, relationshipDisplay } from '../lib/utils';
-import { Avatar, Badge, Button, Card, EmptyState, Input } from '../components/ui';
+import { Avatar, Badge, Button, Card, Dialog, EmptyState, Input } from '../components/ui';
 import { RelativeFormDialog } from '../components/RelativeFormDialog';
 
 export function RelativesPage() {
   const qc = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [search, setSearch] = useState('');
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [vcfOpen, setVcfOpen] = useState(false);
+  const [vcfContacts, setVcfContacts] = useState<ParsedContact[]>([]);
+  const [vcfSelected, setVcfSelected] = useState<Set<number>>(new Set());
+  const [vcfBusy, setVcfBusy] = useState(false);
+  const [vcfStatus, setVcfStatus] = useState<string | null>(null);
+
+  const sharedSnippet = [
+    searchParams.get('shared_title'),
+    searchParams.get('shared_text'),
+    searchParams.get('shared_url'),
+  ]
+    .filter((v): v is string => Boolean(v && v.trim()))
+    .join(' — ')
+    .trim();
 
   const { data: relatives = [], isLoading, error, refetch } = useQuery({
     queryKey: ['relatives'],
@@ -59,6 +75,18 @@ export function RelativesPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            onClick={() => {
+              setVcfContacts([]);
+              setVcfSelected(new Set());
+              setVcfStatus(null);
+              setVcfOpen(true);
+            }}
+          >
+            <Upload className="h-4 w-4" />
+            Import .vcf
+          </Button>
           <Link to="/tree">
             <Button variant="outline">
               <Network className="h-4 w-4" />
@@ -71,6 +99,24 @@ export function RelativesPage() {
           </Button>
         </div>
       </div>
+
+      {sharedSnippet && (
+        <div className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-tulsi/30 bg-tulsi-soft/55 px-4 py-3 text-sm">
+          <div className="min-w-0 flex-1">
+            <p className="font-semibold text-tulsi">Shared snippet ready to save as a note</p>
+            <p className="mt-0.5 truncate text-xs text-ink-muted">&ldquo;{sharedSnippet}&rdquo;</p>
+            <p className="mt-1 text-xs text-ink-muted">Tap any relative below to pre-fill their post-call note box.</p>
+          </div>
+          <button
+            type="button"
+            aria-label="Dismiss shared snippet"
+            onClick={() => setSearchParams({}, { replace: true })}
+            className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-ink-muted hover:bg-surface"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       <div className="relative max-w-md">
         <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
@@ -110,7 +156,14 @@ export function RelativesPage() {
       ) : (
         <div className="aangan-stagger grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {filtered.map((rel) => (
-            <Link key={rel.id} to={`/relatives/${rel.id}`}>
+            <Link
+              key={rel.id}
+              to={
+                sharedSnippet
+                  ? `/relatives/${rel.id}?prefill=${encodeURIComponent(sharedSnippet)}`
+                  : `/relatives/${rel.id}`
+              }
+            >
               <Card interactive className="flex h-full flex-col justify-between p-5">
                 <div>
                   <div className="flex items-start gap-3">
@@ -167,6 +220,112 @@ export function RelativesPage() {
           await createMutation.mutateAsync(payload);
         }}
       />
+
+      {/* Opt-In Local vCard (.vcf) Contact Import Dialog */}
+      <Dialog
+        open={vcfOpen}
+        onOpenChange={setVcfOpen}
+        title="Import contacts (.vcf)"
+        description="Contacts are read 100% locally in your browser. Only the entries you keep checked will be saved to your Aangan."
+      >
+        <div className="space-y-4">
+          <input
+            type="file"
+            accept=".vcf,text/vcard"
+            aria-label="Choose vCard file"
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              if (!file) return;
+              const text = await file.text();
+              const parsed = parseVcfContacts(text);
+              const existingNames = new Set(relatives.map((r) => r.full_name.trim().toLowerCase()));
+              setVcfContacts(parsed);
+              // Auto-uncheck contacts that already exist in Aangan to avoid accidental duplicates.
+              setVcfSelected(
+                new Set(
+                  parsed
+                    .map((c, i) => (existingNames.has(c.full_name.trim().toLowerCase()) ? -1 : i))
+                    .filter((i) => i >= 0)
+                )
+              );
+              setVcfStatus(parsed.length === 0 ? 'No valid contacts found in that file.' : null);
+            }}
+            className="block w-full text-sm text-ink-muted file:mr-3 file:cursor-pointer file:rounded-lg file:border file:border-line file:bg-courtyard file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-ink"
+          />
+
+          {vcfContacts.length > 0 && (
+            <ul className="max-h-56 space-y-2 overflow-y-auto pr-1 text-xs">
+              {vcfContacts.map((c, idx) => (
+                <li key={`${c.full_name}-${idx}`} className="flex items-start gap-2.5 rounded-lg border border-line bg-ivory/60 p-2.5">
+                  <input
+                    type="checkbox"
+                    checked={vcfSelected.has(idx)}
+                    onChange={() => {
+                      setVcfSelected((prev) => {
+                        const next = new Set(prev);
+                        if (next.has(idx)) next.delete(idx);
+                        else next.add(idx);
+                        return next;
+                      });
+                    }}
+                    className="mt-0.5 h-4 w-4 accent-tulsi"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="font-semibold text-ink">{c.full_name}</p>
+                      {relatives.some((r) => r.full_name.trim().toLowerCase() === c.full_name.trim().toLowerCase()) && (
+                        <Badge tone="neutral">Already in Aangan</Badge>
+                      )}
+                    </div>
+                    <p className="text-ink-muted">
+                      {[c.phone, c.city, c.birth_date].filter(Boolean).join(' · ') || 'Name only'}
+                    </p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {vcfStatus && <p className="text-xs text-ink-muted">{vcfStatus}</p>}
+
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setVcfOpen(false)} disabled={vcfBusy}>
+              Close
+            </Button>
+            {vcfContacts.length > 0 && (
+              <Button
+                disabled={vcfBusy || vcfSelected.size === 0}
+                onClick={async () => {
+                  setVcfBusy(true);
+                  let added = 0;
+                  try {
+                    for (const idx of Array.from(vcfSelected)) {
+                      const c = vcfContacts[idx];
+                      await createMutation.mutateAsync({
+                        full_name: c.full_name,
+                        gender: 'unspecified',
+                        preferred_language: 'en-IN',
+                        phone: c.phone ?? undefined,
+                        email: c.email ?? undefined,
+                        birth_date: c.birth_date,
+                        city: c.city ?? undefined,
+                      });
+                      added += 1;
+                    }
+                    setVcfOpen(false);
+                  } catch {
+                    setVcfStatus(`Imported ${added} contact(s) before encountering an error.`);
+                  } finally {
+                    setVcfBusy(false);
+                  }
+                }}
+              >
+                {vcfBusy ? 'Importing...' : `Import ${vcfSelected.size} selected`}
+              </Button>
+            )}
+          </div>
+        </div>
+      </Dialog>
     </div>
   );
 }

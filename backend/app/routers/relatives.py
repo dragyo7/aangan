@@ -6,7 +6,7 @@ import threading
 import time
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.ai import get_ai_provider
@@ -31,6 +31,7 @@ from app.schemas import (
     ConversationStarterOut,
     ImportantDateCreateIn,
     ImportantDateOut,
+    KinshipResultOut,
     NoteOut,
     PrepCardOut,
     RelativeCreateIn,
@@ -80,6 +81,21 @@ def _starter_cache_set(key: str, value: object) -> None:
 def clear_starter_cache() -> None:
     with _starter_cache_lock:
         _starter_cache.clear()
+
+
+@router.get("/kinship-path", response_model=KinshipResultOut)
+def compute_kinship_path(
+    user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+    from_id: str = Query(...),
+    to_id: str = Query(...),
+) -> KinshipResultOut:
+    """Compute the deterministic relationship path between ANY two relatives owned by this user."""
+    get_owned_relative(db, user.user_id, from_id)
+    get_owned_relative(db, user.user_id, to_id)
+    people, edges, _self_id = load_kinship_graph(db, user.user_id)
+    result = derive_kinship(people, edges, from_id, to_id)
+    return kinship_to_schema(result)
 
 
 @router.get("", response_model=list[RelativeOut])
@@ -308,11 +324,16 @@ def delete_important_date(
 @router.get("/{relative_id}/timeline", response_model=list[TimelineItemOut])
 def get_relative_timeline(
     relative_id: str,
+    response: Response,
     user: Annotated[AuthenticatedUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
+    limit: int = Query(default=100, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
 ) -> list[TimelineItemOut]:
     get_owned_relative(db, user.user_id, relative_id)
-    return build_relative_timeline(db, user.user_id, relative_id)
+    items = build_relative_timeline(db, user.user_id, relative_id)
+    response.headers["X-Total-Count"] = str(len(items))
+    return items[offset : offset + limit]
 
 
 @router.get("/{relative_id}/prep-card", response_model=PrepCardOut)

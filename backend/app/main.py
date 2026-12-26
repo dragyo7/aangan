@@ -12,16 +12,16 @@ from sqlalchemy.exc import DataError
 from app.ai.client import close_sarvam_client, init_sarvam_client
 from app.config import get_settings
 from app.database import init_db
-from app.routers import auth, dashboard, demo, elder, memories, notes, relationships, relatives, reminders, voice
+from app.routers import auth, calendar, dashboard, demo, elder, memories, notes, relationships, relatives, reminders, search, voice
 
 logger = logging.getLogger("aangan.api")
 
-_ELDER_TOKEN_PATH = re.compile(r"(/elder-links/public/)[^/]+")
+_REDACTED_TOKEN_PATH = re.compile(r"(/elder-links/public/|/calendar/feed/)[^/]+")
 
 
 def loggable_path(path: str) -> str:
-    """Elder link tokens are credentials: keep them out of logs."""
-    return _ELDER_TOKEN_PATH.sub(r"\1[redacted]", path)
+    """Elder link and calendar feed tokens are credentials: keep them out of logs."""
+    return _REDACTED_TOKEN_PATH.sub(r"\1[redacted]", path)
 
 
 @asynccontextmanager
@@ -52,6 +52,7 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type"],
+        expose_headers=["X-Total-Count"],
     )
 
     @app.middleware("http")
@@ -59,7 +60,7 @@ def create_app() -> FastAPI:
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
-        if request.url.path.startswith("/api/v1/elder-links"):
+        if request.url.path.startswith("/api/v1/elder-links") or request.url.path.startswith("/api/v1/calendar/feed"):
             response.headers["Referrer-Policy"] = "no-referrer"
             response.headers["Cache-Control"] = "no-store, private"
         else:
@@ -103,6 +104,8 @@ def create_app() -> FastAPI:
     app.include_router(memories.router, prefix=api_prefix)
     app.include_router(voice.router, prefix=api_prefix)
     app.include_router(elder.router, prefix=api_prefix)
+    app.include_router(calendar.router, prefix=api_prefix)
+    app.include_router(search.router, prefix=api_prefix)
     app.include_router(demo.router, prefix=api_prefix)
 
     return app

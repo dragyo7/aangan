@@ -32,7 +32,7 @@ interface AuthContextValue {
   }) => Promise<void>;
   requestPasswordReset: (email: string) => Promise<string>;
   completePasswordReset: (recoveryToken: string, newPassword: string) => Promise<void>;
-  logout: () => Promise<void>;
+  logout: (skipRemote?: boolean) => Promise<void>;
   updateFamilySpace: (space: FamilySpace) => void;
   refreshUser: () => Promise<void>;
 }
@@ -319,16 +319,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [config, clearPrivateState]
   );
 
-  const logout = useCallback(async () => {
+  const logout = useCallback(async (skipRemote = false) => {
     const token = getStoredToken();
-    try {
-      if (config?.auth_mode === 'supabase' && config.supabase_url && config.supabase_anon_key && token) {
-        await supabaseAuthRequest(config.supabase_url, config.supabase_anon_key, '/auth/v1/logout', undefined, token);
-      } else if (token) {
-        await api.post('/api/v1/auth/logout');
+    if (!skipRemote && token) {
+      try {
+        if (config?.auth_mode === 'supabase' && config.supabase_url && config.supabase_anon_key) {
+          await supabaseAuthRequest(config.supabase_url, config.supabase_anon_key, '/auth/v1/logout', undefined, token);
+        } else {
+          await api.post('/api/v1/auth/logout');
+        }
+      } catch {
+        // Clear local session regardless of network outcome
       }
-    } catch {
-      // Clear local session regardless of network outcome
     }
     clearDrafts();
     clearPrivateState();

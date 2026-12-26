@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, Mic, Square } from 'lucide-react';
 import { api } from '../lib/api';
+import { audioFilenameForMime } from '../lib/share';
 import type { TranscribeResponse } from '../types/api';
 import { Button } from './ui';
 
@@ -45,7 +46,11 @@ export function VoiceRecorder({
 
   useEffect(() => {
     return () => {
+      cancelledRef.current = true;
       if (timerRef.current) window.clearInterval(timerRef.current);
+      if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+        recorderRef.current.stop();
+      }
       stopTracks();
     };
   }, []);
@@ -98,7 +103,8 @@ export function VoiceRecorder({
           return;
         }
         const duration = Math.min(MAX_SECONDS, Math.max(0.5, (Date.now() - startTimeRef.current) / 1000));
-        const blob = new Blob(chunksRef.current, { type: recorder.mimeType || 'audio/webm' });
+        const mime = recorder.mimeType || 'audio/webm';
+        const blob = new Blob(chunksRef.current, { type: mime });
         if (blob.size === 0) {
           setErrorMessage('Recording was empty. Please try again or type your note.');
           return;
@@ -107,7 +113,7 @@ export function VoiceRecorder({
         setStatusMessage('Sending short clip to Sarvam Saaras v4 for transcription...');
         try {
           const form = new FormData();
-          form.append('file', blob, 'voice-note.webm');
+          form.append('file', blob, audioFilenameForMime('voice-note', mime));
           form.append('language_code', languageCode);
           form.append('consent_given', 'true');
           form.append('duration_seconds', duration.toFixed(1));

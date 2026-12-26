@@ -24,6 +24,7 @@ from app.models import (
     TimelineEvent,
 )
 from app.routers.helpers import utcnow
+from app.security import rate_limiter
 
 router = APIRouter(prefix="/demo", tags=["Demo Seed"])
 
@@ -33,6 +34,7 @@ def seed_demo_family(
     user: Annotated[AuthenticatedUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
 ) -> dict:
+    rate_limiter.check(f"demo:seed:{user.user_id}", limit=2 if user.is_anonymous else 5, window_seconds=60)
     existing_count = (
         db.query(Relative).filter(Relative.owner_id == user.user_id, Relative.is_self == False).count()  # noqa: E712
     )

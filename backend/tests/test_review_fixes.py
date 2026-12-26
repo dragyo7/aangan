@@ -55,3 +55,24 @@ def test_credentials_are_not_sent_to_sarvam():
     provider = SarvamAIProvider(api_key="k", transport=httpx.MockTransport(handler))
     result = asyncio.run(provider.extract_memories("Kamla", None, "Dadi is well. Her OTP is 492817."))
     assert result.is_ai_generated and len(sent) == 1 and "492817" not in sent[0]
+
+
+def test_duplicate_sarvam_starters_are_deduplicated():
+    def handler(_request: httpx.Request) -> httpx.Response:
+        reply = {
+            "starters": [
+                {"text": "Ask about the Diwali photos you shared.", "basis": "Approved memory"},
+                {"text": "  ask about the  diwali photos you shared. ", "basis": "Approved memory"},
+                {"text": "Wish her a warm advance happy birthday!", "basis": "Upcoming date"},
+            ]
+        }
+        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(reply)}}]})
+
+    provider = SarvamAIProvider(api_key="k", transport=httpx.MockTransport(handler))
+    result = asyncio.run(
+        provider.generate_conversation_starters("Kamla", "Dadi ji", ["Diwali photos"], ["Birthday soon"], [])
+    )
+    assert result.is_ai_generated
+    assert len(result.starters) == 2
+    assert result.starters[0].text == "Ask about the Diwali photos you shared."
+    assert result.starters[1].text == "Wish her a warm advance happy birthday!"

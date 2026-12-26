@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import {
@@ -8,11 +8,14 @@ import {
   CheckCircle2,
   Clock,
   MessageSquarePlus,
+  Search,
   Sparkles,
   UserPlus,
+  X,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { getUpcomingFestivals } from '../lib/festivals';
 import type { DashboardData } from '../types/api';
 import {
   formatDueDate,
@@ -20,13 +23,39 @@ import {
   formatShortDate,
   relationshipDisplay,
 } from '../lib/utils';
-import { Avatar, Badge, Button, Card, EmptyState } from '../components/ui';
+import { Avatar, Badge, Button, Card, EmptyState, Input } from '../components/ui';
+
+interface SearchResult {
+  id: string;
+  kind: 'approved_memory' | 'note';
+  relative_id: string;
+  relative_name: string;
+  content: string;
+  category: string | null;
+  source_note_preview: string | null;
+  timestamp: string;
+}
 
 export function DashboardPage() {
   const { user } = useAuth();
   const qc = useQueryClient();
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const trimmedSearch = debouncedSearch.trim();
+  const upcomingFestivals = getUpcomingFestivals(new Date(), 45, 2);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(searchQuery), 280);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
+
+  const { data: searchResults = [], isFetching: searchLoading, isError: searchError } = useQuery({
+    queryKey: ['search', trimmedSearch],
+    queryFn: () => api.get<SearchResult[]>(`/api/v1/search?q=${encodeURIComponent(trimmedSearch)}`),
+    enabled: trimmedSearch.length >= 2,
+  });
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['dashboard'],
@@ -109,6 +138,94 @@ export function DashboardPage() {
           </Link>
         </div>
       </div>
+
+      {/* Source-Cited Multilingual Memory Search */}
+      <Card className="p-4 sm:p-5">
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
+          <Input
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search approved memories & notes (English, Hindi, Marathi, Hinglish)..."
+            aria-label="Search approved memories and notes"
+            className="pl-10 pr-10"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              aria-label="Clear search"
+              onClick={() => setSearchQuery('')}
+              className="absolute right-2 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-ink-muted hover:bg-courtyard hover:text-ink"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+        {trimmedSearch.length >= 2 && (
+          <div className="mt-3 space-y-2">
+            {searchLoading ? (
+              <p className="text-xs text-ink-muted">Searching your private Aangan...</p>
+            ) : searchError ? (
+              <p role="alert" className="text-xs text-clay-red">
+                Search is temporarily unavailable. Please try again in a moment.
+              </p>
+            ) : searchResults.length === 0 ? (
+              <p className="text-xs text-ink-muted">
+                No approved memories or notes match &ldquo;{trimmedSearch}&rdquo;.
+              </p>
+            ) : (
+              <ul className="space-y-2">
+                {searchResults.slice(0, 8).map((hit) => (
+                  <li key={`${hit.kind}-${hit.id}`}>
+                    <Link
+                      to={`/relatives/${hit.relative_id}`}
+                      className="block rounded-xl border border-line bg-ivory/60 px-3.5 py-2.5 text-xs transition-colors hover:border-tulsi/40"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-ink">{hit.relative_name}</span>
+                        <Badge tone={hit.kind === 'approved_memory' ? 'tulsi' : 'neutral'}>
+                          {hit.kind === 'approved_memory' ? hit.category ?? 'Memory' : 'Note'}
+                        </Badge>
+                      </div>
+                      <p className="mt-1 text-sm text-ink">{hit.content}</p>
+                      {hit.source_note_preview && (
+                        <p className="mt-1 text-[11px] text-ink-muted">
+                          Source: &ldquo;{hit.source_note_preview}&rdquo;
+                        </p>
+                      )}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </Card>
+
+      {/* Upcoming Indian Festivals (calm seasonal prompt, zero spam) */}
+      {upcomingFestivals.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface px-5 py-3.5">
+          <div className="flex items-start gap-2.5 text-sm">
+            <CalendarHeart className="mt-0.5 h-4 w-4 shrink-0 text-terracotta" />
+            <div>
+              <p className="font-medium text-ink">
+                {upcomingFestivals[0].name}{' '}
+                <span className="text-xs font-normal text-ink-muted">
+                  in {upcomingFestivals[0].daysUntil} {upcomingFestivals[0].daysUntil === 1 ? 'day' : 'days'}
+                  {upcomingFestivals[0].approximate ? ' (approx.)' : ''}
+                </span>
+              </p>
+              <p className="text-xs text-ink-muted">{upcomingFestivals[0].greetingHint}</p>
+            </div>
+          </div>
+          <Link to="/relatives">
+            <Button size="sm" variant="outline">
+              Choose relative
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Button>
+          </Link>
+        </div>
+      )}
 
       {/* Pending memories banner (gentle, non-guilt) */}
       {actionError && (

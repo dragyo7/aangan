@@ -72,11 +72,11 @@ export class ApiError extends Error {
   }
 }
 
-export async function apiRequest<T>(
+async function rawApiFetch<T>(
   path: string,
   options: RequestInit = {},
   { auth = true }: { auth?: boolean } = {}
-): Promise<T> {
+): Promise<{ data: T; headers: Headers }> {
   const headers = new Headers(options.headers);
   if (options.body && !(options.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
@@ -96,7 +96,7 @@ export async function apiRequest<T>(
   }
 
   if (resp.status === 204) {
-    return undefined as T;
+    return { data: undefined as T, headers: resp.headers };
   }
 
   let data: unknown = null;
@@ -111,11 +111,34 @@ export async function apiRequest<T>(
     throw new ApiError(resp.status, errorMessage(data, resp.status));
   }
 
-  return data as T;
+  return { data: data as T, headers: resp.headers };
+}
+
+export async function apiRequest<T>(
+  path: string,
+  options: RequestInit = {},
+  opts: { auth?: boolean } = {}
+): Promise<T> {
+  const { data } = await rawApiFetch<T>(path, options, opts);
+  return data;
+}
+
+export interface PaginatedResult<T> {
+  items: T[];
+  totalCount: number;
 }
 
 export const api = {
   get: <T>(path: string, opts?: { auth?: boolean }) => apiRequest<T>(path, { method: 'GET' }, opts),
+  getPage: async <T>(path: string, opts?: { auth?: boolean }): Promise<PaginatedResult<T>> => {
+    const { data, headers } = await rawApiFetch<T[]>(path, { method: 'GET' }, opts);
+    const raw = headers.get('X-Total-Count');
+    const parsed = raw !== null ? Number.parseInt(raw, 10) : Number.NaN;
+    return {
+      items: data,
+      totalCount: Number.isFinite(parsed) && parsed >= data.length ? parsed : data.length,
+    };
+  },
   post: <T>(path: string, body?: unknown, opts?: { auth?: boolean }) =>
     apiRequest<T>(
       path,

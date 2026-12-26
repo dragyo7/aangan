@@ -153,3 +153,51 @@ body {
     scroll-behavior: auto !important;
   }
 }
+
+@media print {
+  .no-print,
+  aside,
+  header,
+  nav {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+  }
+  /* When printing the Keepsake booklet, hide #root and unwrap Radix's centered dialog portal cleanly. */
+  body:has(#keepsake-print-area) #root,
+  body:has(#keepsake-print-area) [data-radix-dialog-overlay],
+  body:has(#keepsake-print-area) .aangan-dialog-overlay {
+    display: none !important;
+  }
+  body:has(#keepsake-print-area) [role="dialog"] {
+    position: static !important;
+    transform: none !important;
+    translate: none !important;
+    inset: auto !important;
+    width: 100% !important;
+    max-width: 720px !important;
+    max-height: none !important;
+    height: auto !important;
+    margin: 24px auto !important;
+    padding: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    background: transparent !important;
+    overflow: visible !important;
+  }
+  body:has(#keepsake-print-area) [role="dialog"] > *:not(#keepsake-print-area) {
+    display: none !important;
+  }
+  #keepsake-print-area {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    max-width: 720px !important;
+    margin: 0 auto !important;
+    padding: 32px !important;
+    background: #faf7f1 !important;
+    border: 1px solid #cfc6b6 !important;
+    box-shadow: none !important;
+  }
+}

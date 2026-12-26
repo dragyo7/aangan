@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, Download, Link2, Link2Off, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
+import { AlertTriangle, Calendar, Copy, Download, Link2, Link2Off, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { copyTextSafely } from '../lib/share';
 import type { ElderLink, VoiceStatus } from '../types/api';
 import { formatDateTime } from '../lib/utils';
 import { Badge, Button, Card, Dialog, Input, Label } from '../components/ui';
@@ -21,6 +22,36 @@ export function SettingsPage() {
   const [exportBusy, setExportBusy] = useState(false);
   const [exportMessage, setExportMessage] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [freshCalUrl, setFreshCalUrl] = useState<string | null>(null);
+  const [calCopied, setCalCopied] = useState(false);
+
+  const { data: calStatus, refetch: refetchCal } = useQuery({
+    queryKey: ['calendar-feed'],
+    queryFn: () =>
+      api.get<{
+        enabled: boolean;
+        created_at: string | null;
+        revoked_at: string | null;
+        last_accessed_at: string | null;
+      }>('/api/v1/calendar'),
+  });
+
+  const rotateCalMut = useMutation({
+    mutationFn: () => api.post<{ feed_url: string }>('/api/v1/calendar/rotate'),
+    onSuccess: (res) => {
+      setFreshCalUrl(res.feed_url);
+      setCalCopied(false);
+      void refetchCal();
+    },
+  });
+
+  const revokeCalMut = useMutation({
+    mutationFn: () => api.del('/api/v1/calendar'),
+    onSuccess: () => {
+      setFreshCalUrl(null);
+      void refetchCal();
+    },
+  });
 
   const handleExport = async () => {
     setExportBusy(true);
@@ -50,15 +81,20 @@ export function SettingsPage() {
     queryFn: () => api.get<VoiceStatus>('/api/v1/voice/status'),
   });
 
+  const [linksLimit, setLinksLimit] = useState(50);
+
   const {
-    data: elderLinks = [],
+    data: linksPage,
     isLoading: linksLoading,
+    isFetching: linksFetching,
     isError: linksError,
     refetch: refetchLinks,
   } = useQuery({
-    queryKey: ['elder-links'],
-    queryFn: () => api.get<ElderLink[]>('/api/v1/elder-links'),
+    queryKey: ['elder-links', linksLimit],
+    queryFn: () => api.getPage<ElderLink>(`/api/v1/elder-links?limit=${linksLimit}&offset=0`),
   });
+  const elderLinks = linksPage?.items ?? [];
+  const totalElderLinks = linksPage?.totalCount ?? elderLinks.length;
 
   const revokeMut = useMutation({
     mutationFn: (id: string) => api.post(`/api/v1/elder-links/${id}/revoke`),
@@ -73,7 +109,7 @@ export function SettingsPage() {
     mutationFn: () => api.del('/api/v1/auth/me'),
     onSuccess: async () => {
       setDeleteOpen(false);
-      await logout();
+      await logout(true);
       navigate('/auth', { replace: true });
     },
     onError: (err) => setDeleteError(err instanceof Error ? err.message : 'Could not delete your data.'),
@@ -148,12 +184,9 @@ export function SettingsPage() {
                     <dd className="font-mono text-ink">{voiceStatus.tts_model}</dd>
                   </div>
                   <div className="flex justify-between gap-3">
-                    <dt className="text-ink-muted">Translation (API ready)</dt>
+                    <dt className="text-ink-muted">Greeting Translation</dt>
                     <dd className="text-right font-mono text-ink">
                       {voiceStatus.translate_model}
-                      <span className="block font-sans text-[10px] text-ink-muted">
-                        UI coming soon
-                      </span>
                     </dd>
                   </div>
                 </dl>
@@ -222,11 +255,85 @@ export function SettingsPage() {
                 )}
               </div>
             ))}
+            {elderLinks.length < totalElderLinks && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 text-xs text-ink-muted">
+                <span>
+                  Showing {elderLinks.length} of {totalElderLinks} links
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={linksFetching}
+                  onClick={() => setLinksLimit((n) => n + 50)}
+                >
+                  {linksFetching ? 'Loading...' : 'Load more links'}
+                </Button>
+              </div>
+            )}
           </div>
         )}
       </Card>
 
       <PrivacyCard />
+
+      {/* Private Revocable Calendar Subscription (.ics) */}
+      <Card className="p-5 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="max-w-xl">
+            <h2 className="flex items-center gap-2 font-display text-2xl font-semibold text-ink">
+              <Calendar className="h-5 w-5 text-tulsi" />
+              Calendar Sync (.ics)
+              <Badge tone={calStatus?.enabled ? 'tulsi' : 'neutral'}>
+                {calStatus?.enabled ? 'Active' : 'Off'}
+              </Badge>
+            </h2>
+            <p className="mt-1 text-xs leading-relaxed text-ink-muted">
+              Subscribe in Google Calendar, Apple Calendar, or Outlook for birthdays, important dates,
+              and call cadences. Private notes, medical memories, and phone numbers are never included.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={rotateCalMut.isPending}
+              onClick={() => rotateCalMut.mutate()}
+            >
+              {calStatus?.enabled ? 'Rotate link' : 'Create feed link'}
+            </Button>
+            {calStatus?.enabled && (
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={revokeCalMut.isPending}
+                onClick={() => revokeCalMut.mutate()}
+              >
+                <Link2Off className="h-3.5 w-3.5 text-clay-red" />
+                Revoke feed
+              </Button>
+            )}
+          </div>
+        </div>
+        {freshCalUrl && (
+          <div className="mt-4 space-y-2 rounded-xl border border-tulsi/25 bg-tulsi-soft/50 p-3.5">
+            <Label htmlFor="ics-feed-url">Copy this subscription URL now (shown once)</Label>
+            <div className="flex flex-wrap gap-2">
+              <Input id="ics-feed-url" readOnly value={freshCalUrl} className="min-w-0 flex-1 bg-surface" />
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={async () => {
+                  const ok = await copyTextSafely(freshCalUrl);
+                  setCalCopied(ok);
+                }}
+              >
+                <Copy className="h-3.5 w-3.5" />
+                {calCopied ? 'Copied' : 'Copy'}
+              </Button>
+            </div>
+          </div>
+        )}
+      </Card>
 
       {/* Data Export */}
       <Card className="p-5 sm:p-6">

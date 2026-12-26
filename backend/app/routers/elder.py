@@ -4,10 +4,12 @@ import secrets
 from datetime import timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.ai import get_ai_provider
+from app.ai.audio import inspect_audio
+from app.ai.safety import redact_sensitive_sentences
 from app.ai.tts_cache import tts_cache
 from app.auth import AuthenticatedUser, ensure_family_space, get_current_user, hash_elder_token
 from app.config import Settings, get_settings
@@ -24,6 +26,7 @@ from app.schemas import (
     PublicElderTtsIn,
     PublicElderViewOut,
     SynthesizeOut,
+    TranscribeOut,
 )
 from app.services.reminders import ensure_utc
 
@@ -80,15 +83,19 @@ def _get_active_public_link(db: Session, token: str) -> tuple[ElderLink, Relativ
 
 @router.get("", response_model=list[ElderLinkOut])
 def list_elder_links(
+    response: Response,
     user: Annotated[AuthenticatedUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
     relative_id: str | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
 ) -> list[ElderLinkOut]:
     q = db.query(ElderLink).filter(ElderLink.owner_id == user.user_id)
     if relative_id:
         get_owned_relative(db, user.user_id, relative_id)
         q = q.filter(ElderLink.relative_id == relative_id)
-    links = q.order_by(ElderLink.created_at.desc()).all()
+    response.headers["X-Total-Count"] = str(q.count())
+    links = q.order_by(ElderLink.created_at.desc()).offset(offset).limit(limit).all()
     rels = {r.id: r.full_name for r in db.query(Relative).filter(Relative.owner_id == user.user_id).all()}
     return [_to_link_out(lnk, rels.get(lnk.relative_id)) for lnk in links]
 
@@ -246,6 +253,88 @@ async def public_elder_tts(
         available=result.available,
         audio_base64=result.audio_base64,
         mime_type=result.mime_type,
+        provider=result.provider,
+        notice=result.notice,
+    )
+
+
+_ELDER_STT_MAX_SECONDS = 15.0
+_ELDER_STT_MAX_BYTES = 3 * 1024 * 1024
+_ELDER_STT_MAX_UNVERIFIED_BYTES = 512 * 1024
+_ELDER_ALLOWED_MIME = {
+    "audio/webm", "audio/wav", "audio/x-wav", "audio/wave",
+    "audio/mpeg", "audio/mp3", "audio/mp4", "audio/m4a",
+    "audio/ogg", "audio/aac", "audio/flac", "application/octet-stream",
+}
+
+
+@router.post("/public/{token}/transcribe", response_model=TranscribeOut)
+async def public_elder_transcribe_reply(
+    token: str,
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    file: UploadFile = File(...),
+    consent_given: bool = Form(default=False),
+) -> TranscribeOut:
+    """Ephemeral, consented <=15s voice-to-text reply transcription (RAM-only, zero audio stored)."""
+    rate_limiter.check(f"elder:stt:{client_ip(request)}", limit=5, window_seconds=60)
+    link, _rel = _get_active_public_link(db, token)
+    if not consent_given:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Please confirm you agree to transcribe this short voice reply.",
+        )
+
+    content_type = (file.content_type or "audio/webm").split(";", 1)[0].strip().lower()
+    if content_type not in _ELDER_ALLOWED_MIME:
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail="Unsupported audio format. Please try again or tap a quick reply button.",
+        )
+
+    audio_bytes = await file.read(_ELDER_STT_MAX_BYTES + 1)
+    if not audio_bytes:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Voice clip is empty.")
+    if len(audio_bytes) > _ELDER_STT_MAX_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="Voice reply is too large. Please record 15 seconds or less.",
+        )
+
+    inspection = inspect_audio(audio_bytes)
+    if inspection.detected_format is None:
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail="Could not recognize audio format. Please try again or tap a quick reply button.",
+        )
+    if (
+        inspection.duration_verified
+        and inspection.duration_seconds is not None
+        and inspection.duration_seconds > _ELDER_STT_MAX_SECONDS + 0.5
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Voice replies are capped at 15 seconds. Please record a shorter message.",
+        )
+    if not inspection.duration_verified and len(audio_bytes) > _ELDER_STT_MAX_UNVERIFIED_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Could not verify clip length for this large upload. Please record 15 seconds or less.",
+        )
+
+    provider = get_ai_provider(settings)
+    result = await provider.transcribe_audio(
+        audio_bytes=audio_bytes,
+        filename=file.filename or "elder-reply.webm",
+        content_type=file.content_type or "audio/webm",
+        language_code=link.language_code,
+    )
+    safe_transcript = redact_sensitive_sentences(result.transcript) if result.transcript else result.transcript
+    return TranscribeOut(
+        available=result.available,
+        transcript=safe_transcript,
+        language_code=result.language_code,
         provider=result.provider,
         notice=result.notice,
     )

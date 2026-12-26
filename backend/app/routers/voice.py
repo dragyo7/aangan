@@ -58,7 +58,7 @@ async def transcribe_voice_note(
     consent_given: bool = Form(default=False),
     duration_seconds: float | None = Form(default=None),
 ) -> TranscribeOut:
-    rate_limiter.check(f"voice:stt:{user.user_id}", limit=12, window_seconds=60)
+    rate_limiter.check(f"voice:stt:{user.user_id}", limit=3 if user.is_anonymous else 12, window_seconds=60)
     if not consent_given:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -136,7 +136,7 @@ async def synthesize_text_to_speech(
     user: Annotated[AuthenticatedUser, Depends(get_current_user)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> SynthesizeOut:
-    rate_limiter.check(f"voice:tts:{user.user_id}", limit=15, window_seconds=60)
+    rate_limiter.check(f"voice:tts:{user.user_id}", limit=5 if user.is_anonymous else 15, window_seconds=60)
     provider = get_ai_provider(settings)
     result = await provider.synthesize_speech(
         text=body.text,
@@ -159,7 +159,7 @@ async def translate_text(
     user: Annotated[AuthenticatedUser, Depends(get_current_user)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> TranslateOut:
-    rate_limiter.check(f"voice:translate:{user.user_id}", limit=20, window_seconds=60)
+    rate_limiter.check(f"voice:translate:{user.user_id}", limit=5 if user.is_anonymous else 20, window_seconds=60)
     provider = get_ai_provider(settings)
     result = await provider.translate_text(
         text=body.text,

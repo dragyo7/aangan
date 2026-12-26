@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { elderText } from './elderText';
-import { googleCalendarUrl, sourceLanguage, whatsappShareUrl } from './share';
+import { audioFilenameForMime, googleCalendarUrl, sourceLanguage, telUrl, whatsappRelativeUrl, whatsappShareUrl } from './share';
 
 describe('sharing helpers', () => {
   it('builds a repeating calendar event', () => {
@@ -23,6 +23,18 @@ describe('sharing helpers', () => {
 
   it('shows elders their own language, English otherwise', () => {
     expect(elderText('mr-IN').listen).toBe('संदेश ऐका');
-    expect(elderText('ta-IN').listen).toBe('Listen to this message');
+    expect(elderText('ta-IN').listen).toBe('செய்தியைக் கேளுங்கள்');
+    expect(elderText('od-IN').listen).toBe('Listen to this message');
+  });
+
+  it('picks accurate audio extensions and normalizes call/WhatsApp links', () => {
+    expect(audioFilenameForMime('elder-reply', 'audio/mp4;codecs=mp4a.40.2')).toBe('elder-reply.m4a');
+    expect(audioFilenameForMime('voice-note', 'audio/ogg;codecs=opus')).toBe('voice-note.ogg');
+    expect(audioFilenameForMime('voice-note', 'audio/webm')).toBe('voice-note.webm');
+    expect(telUrl('+91 98000-00004')).toBe('tel:+919800000004');
+    expect(telUrl('123')).toBeNull();
+    expect(whatsappRelativeUrl('+91 98000 00004', 'Namaste Dadi')).toBe(
+      'https://wa.me/919800000004?text=Namaste%20Dadi'
+    );
   });
 });

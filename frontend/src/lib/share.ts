@@ -4,6 +4,57 @@ export function whatsappShareUrl(link: string): string {
   return `https://wa.me/?text=${encodeURIComponent(`A message for you 💚\n${link}`)}`;
 }
 
+/** Normalizes a phone string for tel:/wa.me links (keeps leading + only in tel:). */
+export function telUrl(phone: string): string | null {
+  const cleaned = phone.replace(/[^\d+]/g, '');
+  const digits = cleaned.replace(/\D/g, '');
+  return digits.length >= 7 ? `tel:${cleaned}` : null;
+}
+
+export function whatsappRelativeUrl(phone: string, text?: string): string | null {
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length < 7) return null;
+  const query = text?.trim() ? `?text=${encodeURIComponent(text.trim())}` : '';
+  return `https://wa.me/${digits}${query}`;
+}
+
+/** Pick an accurate audio filename extension from MediaRecorder mimeType (fixes iOS Safari mp4/ogg). */
+export function audioFilenameForMime(base: string, mimeType: string | undefined): string {
+  const m = (mimeType ?? '').toLowerCase();
+  if (m.includes('mp4') || m.includes('m4a') || m.includes('aac')) return `${base}.m4a`;
+  if (m.includes('ogg') || m.includes('opus')) return `${base}.ogg`;
+  if (m.includes('wav')) return `${base}.wav`;
+  if (m.includes('mpeg') || m.includes('mp3')) return `${base}.mp3`;
+  if (m.includes('flac')) return `${base}.flac`;
+  return `${base}.webm`;
+}
+
+/** Copy text with safe fallback so non-HTTPS LAN devices never falsely report "Copied". */
+export async function copyTextSafely(text: string): Promise<boolean> {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall through to execCommand fallback
+    }
+  }
+  try {
+    const el = document.createElement('textarea');
+    el.value = text;
+    el.setAttribute('readonly', '');
+    el.style.position = 'fixed';
+    el.style.opacity = '0';
+    document.body.appendChild(el);
+    el.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(el);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 const RECURRENCE: Record<ReminderCadence, string | null> = {
   once: null,
   daily: 'FREQ=DAILY',

@@ -306,3 +306,16 @@ class ElderResponse(Base):
             name="ck_elder_resp_type",
         ),
     )
+
+
+class CalendarFeed(Base):
+    """Token-hashed, revocable private .ics calendar subscription feed (one per owner)."""
+
+    __tablename__ = "calendar_feeds"
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=_uuid)
+    owner_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), unique=True, nullable=False, index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_accessed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)

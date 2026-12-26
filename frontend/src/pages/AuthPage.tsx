@@ -349,7 +349,7 @@ export function AuthPage() {
                       <button
                         type="button"
                         onClick={() => switchMode('forgot')}
-                        className="cursor-pointer text-xs font-medium text-tulsi hover:underline"
+                        className="inline-flex min-h-[44px] cursor-pointer items-center px-1 text-xs font-medium text-tulsi hover:underline"
                       >
                         Forgot password?
                       </button>
@@ -365,13 +365,13 @@ export function AuthPage() {
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder={mode === 'login' ? 'Your password' : 'At least 8 characters'}
-                      className="pr-11"
+                      className="pr-12"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword((v) => !v)}
                       aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      className="absolute right-2 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-ink-muted hover:bg-courtyard hover:text-ink"
+                      className="absolute right-0.5 top-1/2 inline-flex h-11 w-11 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-ink-muted hover:bg-courtyard hover:text-ink"
                     >
                       {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                     </button>

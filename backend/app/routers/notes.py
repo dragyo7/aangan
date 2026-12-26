@@ -29,15 +29,19 @@ router = APIRouter(prefix="/notes", tags=["Conversation Notes"])
 
 @router.get("", response_model=list[NoteOut])
 def list_notes(
+    response: Response,
     user: Annotated[AuthenticatedUser, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
     relative_id: str | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
 ) -> list[NoteOut]:
     q = db.query(ConversationNote).filter(ConversationNote.owner_id == user.user_id)
     if relative_id:
         get_owned_relative(db, user.user_id, relative_id)
         q = q.filter(ConversationNote.relative_id == relative_id)
-    rows = q.order_by(ConversationNote.created_at.desc()).all()
+    response.headers["X-Total-Count"] = str(q.count())
+    rows = q.order_by(ConversationNote.created_at.desc()).offset(offset).limit(limit).all()
     out: list[NoteOut] = []
     for r in rows:
         dto = NoteOut.model_validate(r)
@@ -119,7 +123,7 @@ async def create_note(
     db: Annotated[Session, Depends(get_db)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> NoteCreateResponseOut:
-    rate_limiter.check(f"notes:create:{user.user_id}", limit=20, window_seconds=60)
+    rate_limiter.check(f"notes:create:{user.user_id}", limit=6 if user.is_anonymous else 20, window_seconds=60)
     rel = get_owned_relative(db, user.user_id, body.relative_id)
     if body.source == "voice" and not body.recording_consent_given:
         raise HTTPException(
@@ -174,7 +178,7 @@ async def propose_memories_for_note(
     db: Annotated[Session, Depends(get_db)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> ProposeMemoriesOut:
-    rate_limiter.check(f"notes:propose:{user.user_id}", limit=10, window_seconds=60)
+    rate_limiter.check(f"notes:propose:{user.user_id}", limit=3 if user.is_anonymous else 10, window_seconds=60)
     note = (
         db.query(ConversationNote)
         .filter(ConversationNote.id == note_id, ConversationNote.owner_id == user.user_id)

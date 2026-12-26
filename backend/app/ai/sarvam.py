@@ -559,14 +559,22 @@ class SarvamAIProvider(AIProvider):
             if not isinstance(raw_starters, list):
                 raise ValueError("Missing starters array in LLM JSON")
             starters: list[ProposedStarterDTO] = []
-            for raw_item in raw_starters[:4]:
+            seen_texts: set[str] = set()
+            for raw_item in raw_starters[:6]:
                 try:
                     item = _SarvamStarterItem.model_validate(raw_item)
                 except ValidationError:
                     continue
                 if _is_placeholder_text(item.text):
                     continue
-                starters.append(ProposedStarterDTO(text=item.text.strip(), basis=item.basis.strip()[:160]))
+                cleaned_text = item.text.strip()
+                norm_key = " ".join(cleaned_text.lower().split())
+                if norm_key in seen_texts:
+                    continue
+                seen_texts.add(norm_key)
+                starters.append(ProposedStarterDTO(text=cleaned_text, basis=item.basis.strip()[:160]))
+                if len(starters) >= 4:
+                    break
             starters, dropped = filter_conversation_starters(starters)
             if dropped > 0:
                 logger.info("Filtered %d sensitive/unsafe LLM starter(s)", dropped)

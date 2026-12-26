@@ -38,6 +38,8 @@ class AuthenticatedUser:
     exp: int | None = None
     # Signup details from Supabase. The user can edit these: treat as display text only.
     profile: dict[str, str] = field(default_factory=dict)
+    # True for Supabase anonymous demo sessions (receives tighter AI/seed quotas).
+    is_anonymous: bool = False
 
 
 _PROFILE_LIMITS = {"display_name": 120, "family_name": 120, "preferred_language": 16}
@@ -324,6 +326,7 @@ def _verify_supabase_token(token: str, settings: Settings) -> AuthenticatedUser:
                 user_id=str(payload["sub"]),
                 email=payload.get("email"),
                 profile=_profile_from_metadata(payload.get("user_metadata")),
+                is_anonymous=bool(payload.get("is_anonymous")),
             )
         except (jwt.PyJWTError, ValueError, httpx.HTTPError):
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired Supabase session.")
@@ -344,6 +347,7 @@ def _verify_supabase_token(token: str, settings: Settings) -> AuthenticatedUser:
                 user_id=str(sub),
                 email=payload.get("email"),
                 profile=_profile_from_metadata(payload.get("user_metadata")),
+                is_anonymous=bool(payload.get("is_anonymous")),
             )
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired Supabase token.") from exc
@@ -376,6 +380,7 @@ def _verify_supabase_token(token: str, settings: Settings) -> AuthenticatedUser:
         user_id=str(data["id"]),
         email=data.get("email"),
         profile=_profile_from_metadata(data.get("user_metadata")),
+        is_anonymous=bool(data.get("is_anonymous")),
     )
 
 

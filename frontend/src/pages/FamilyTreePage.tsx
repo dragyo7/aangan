@@ -10,7 +10,7 @@ import {
   type Node,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { ArrowRight, Link2, Network, Plus, Trash2 } from 'lucide-react';
+import { ArrowRight, Link2, Network, Plus, Printer, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
 import type { FamilyTree, KinshipResult, RelationType, TreeNode } from '../types/api';
 import { Badge, Button, Card, Dialog, EmptyState, Label, Select } from '../components/ui';
@@ -69,7 +69,11 @@ export function FamilyTreePage() {
     try {
       const params = new URLSearchParams({ to_id: checkTo });
       if (checkFrom) params.set('from_id', checkFrom);
-      const res = await api.get<KinshipResult>(`/api/v1/relationships/kinship?${params.toString()}`);
+      const res = checkFrom
+        ? await api.get<KinshipResult>(
+            `/api/v1/relatives/kinship-path?from_id=${encodeURIComponent(checkFrom)}&to_id=${encodeURIComponent(checkTo)}`
+          )
+        : await api.get<KinshipResult>(`/api/v1/relationships/kinship?${params.toString()}`);
       setKinshipResult(res);
     } catch (err) {
       setKinshipResult(null);
@@ -77,8 +81,19 @@ export function FamilyTreePage() {
     }
   };
 
+  const highlightedNames = useMemo(
+    () => new Set((kinshipResult?.path_names ?? []).map((s) => s.trim())),
+    [kinshipResult]
+  );
+
   const { rfNodes, rfEdges } = useMemo(() => {
     if (!tree || tree.nodes.length === 0) return { rfNodes: [] as Node[], rfEdges: [] as Edge[] };
+
+    const highlightedIds = new Set(
+      highlightedNames.size > 0
+        ? tree.nodes.filter((n) => highlightedNames.has(n.full_name.trim())).map((n) => n.id)
+        : []
+    );
 
     const byGen = new Map<number, TreeNode[]>();
     tree.nodes.forEach((n) => {
@@ -94,6 +109,8 @@ export function FamilyTreePage() {
       const row = (byGen.get(gen) ?? []).sort((a, b) => Number(b.is_self) - Number(a.is_self) || a.full_name.localeCompare(b.full_name));
       const rowWidth = row.length * 244;
       row.forEach((person, colIdx) => {
+        const isHighlighted = highlightedIds.has(person.id);
+        const dimmed = highlightedIds.size > 0 && !isHighlighted;
         nodes.push({
           id: person.id,
           position: {
@@ -128,33 +145,61 @@ export function FamilyTreePage() {
             width: 196,
             borderRadius: 16,
             padding: '10px 14px',
-            border: person.is_self ? '2px solid #2f5a45' : '1px solid #cfc6b6',
-            backgroundColor: person.is_self ? '#e6efe9' : '#ffffff',
-            boxShadow: '0 2px 10px rgba(31,36,32,0.06)',
+            border: isHighlighted
+              ? '2.5px solid #a6522c'
+              : person.is_self
+              ? '2px solid #2f5a45'
+              : '1px solid #cfc6b6',
+            backgroundColor: isHighlighted ? '#fdf3ee' : person.is_self ? '#e6efe9' : '#ffffff',
+            opacity: dimmed ? 0.45 : 1,
+            boxShadow: isHighlighted
+              ? '0 4px 16px rgba(166,82,44,0.22)'
+              : '0 2px 10px rgba(31,36,32,0.06)',
             cursor: 'pointer',
           },
         });
       });
     });
 
-    const edges: Edge[] = tree.edges.map((e) => ({
-      id: e.id,
-      source: e.source,
-      target: e.target,
-      label: e.relation_type === 'parent' ? undefined : e.label,
-      type: 'smoothstep',
-      markerEnd: e.relation_type === 'parent' ? { type: MarkerType.ArrowClosed, color: '#2f5a45' } : undefined,
-      style: {
-        stroke: e.relation_type === 'spouse' ? '#a6522c' : e.relation_type === 'sibling' ? '#6c7c70' : '#2f5a45',
-        strokeWidth: e.relation_type === 'parent' ? 2 : 1.75,
-        strokeDasharray: e.relation_type === 'spouse' ? '5 4' : undefined,
-      },
-      labelStyle: { fontSize: 10, fill: '#535c54', fontWeight: 500 },
-      labelBgStyle: { fill: '#faf7f1', fillOpacity: 0.9 },
-    }));
+    const pathPairs = new Set<string>();
+    const pNames = (kinshipResult?.path_names ?? []).map((s) => s.trim());
+    for (let i = 0; i < pNames.length - 1; i += 1) {
+      pathPairs.add(`${pNames[i]}|${pNames[i + 1]}`);
+      pathPairs.add(`${pNames[i + 1]}|${pNames[i]}`);
+    }
+    const nameById = new Map(tree.nodes.map((n) => [n.id, n.full_name.trim()]));
+
+    const edges: Edge[] = tree.edges.map((e) => {
+      const a = nameById.get(e.source) ?? '';
+      const b = nameById.get(e.target) ?? '';
+      const onPath = pathPairs.has(`${a}|${b}`);
+      return {
+        id: e.id,
+        source: e.source,
+        target: e.target,
+        label: e.relation_type === 'parent' ? undefined : e.label,
+        type: 'smoothstep',
+        animated: onPath,
+        markerEnd: e.relation_type === 'parent' ? { type: MarkerType.ArrowClosed, color: onPath ? '#a6522c' : '#2f5a45' } : undefined,
+        style: {
+          stroke: onPath
+            ? '#a6522c'
+            : e.relation_type === 'spouse'
+            ? '#a6522c'
+            : e.relation_type === 'sibling'
+            ? '#6c7c70'
+            : '#2f5a45',
+          strokeWidth: onPath ? 3 : e.relation_type === 'parent' ? 2 : 1.75,
+          opacity: highlightedIds.size > 0 && !onPath ? 0.25 : 1,
+          strokeDasharray: e.relation_type === 'spouse' ? '5 4' : undefined,
+        },
+        labelStyle: { fontSize: 10, fill: '#535c54', fontWeight: 500 },
+        labelBgStyle: { fill: '#faf7f1', fillOpacity: 0.9 },
+      };
+    });
 
     return { rfNodes: nodes, rfEdges: edges };
-  }, [tree]);
+  }, [tree, highlightedNames]);
 
   if (isLoading) {
     return <div className="h-[520px] animate-pulse rounded-2xl bg-courtyard" />;
@@ -306,14 +351,38 @@ export function FamilyTreePage() {
               )}
               {kinshipResult && (
                 <div className="mt-3 rounded-xl bg-tulsi-soft/55 p-3 text-xs">
-                  <p className="font-semibold text-tulsi">
-                    {kinshipResult.indian_label
-                      ? `${kinshipResult.indian_label} · ${kinshipResult.english_label}`
-                      : kinshipResult.english_label}
-                  </p>
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="font-semibold text-tulsi">
+                      {kinshipResult.indian_label
+                        ? `${kinshipResult.indian_label} · ${kinshipResult.english_label}`
+                        : kinshipResult.english_label}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setKinshipResult(null)}
+                      className="cursor-pointer text-[11px] text-ink-muted hover:text-ink hover:underline"
+                    >
+                      Clear
+                    </button>
+                  </div>
                   <p className="mt-1 text-ink-muted">{kinshipResult.explanation}</p>
+                  {kinshipResult.path_names.length > 0 && (
+                    <p className="mt-1.5 text-[11px] font-medium text-ink">
+                      Path highlighted: {kinshipResult.path_names.join(' → ')}
+                    </p>
+                  )}
                 </div>
               )}
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="mt-2 w-full"
+                onClick={() => window.print()}
+              >
+                <Printer className="h-3.5 w-3.5" />
+                Print / save PDF tree
+              </Button>
             </Card>
 
             {/* Existing Connections */}

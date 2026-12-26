@@ -21,6 +21,7 @@ from app.security import client_ip, rate_limiter
 from app.config import Settings, get_settings
 from app.database import get_db
 from app.models import (
+    CalendarFeed,
     ConversationNote,
     ElderLink,
     ElderResponse,
@@ -414,6 +415,7 @@ def delete_my_data(
 
     # Delete child-to-parent explicitly so deletion is deterministic on both SQLite and PostgreSQL.
     for model in (
+        CalendarFeed,
         ElderResponse,
         ElderLink,
         TimelineEvent,

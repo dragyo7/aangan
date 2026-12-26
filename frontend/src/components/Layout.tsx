@@ -1,4 +1,5 @@
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { motion } from 'motion/react';
 import {
   Bell,
   Home,
@@ -10,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../lib/auth';
 import { cn } from '../lib/utils';
+import { AANGAN_EASE, AANGAN_SPRING } from './MotionPrimitives';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Home', icon: Home },
@@ -60,15 +62,25 @@ export function Layout() {
                 end={to === '/'}
                 className={({ isActive }) =>
                   cn(
-                    'flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors',
-                    isActive
-                      ? 'bg-tulsi-soft text-tulsi'
-                      : 'text-ink-muted hover:bg-courtyard hover:text-ink'
+                    'relative flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors',
+                    isActive ? 'text-tulsi' : 'text-ink-muted hover:bg-courtyard/70 hover:text-ink'
                   )
                 }
               >
-                <Icon className="h-4 w-4 shrink-0" />
-                {label}
+                {({ isActive }) => (
+                  <>
+                    {isActive && (
+                      <motion.span
+                        layoutId="desktop-nav-pill"
+                        transition={AANGAN_SPRING}
+                        aria-hidden="true"
+                        className="absolute inset-0 -z-10 rounded-xl bg-tulsi-soft"
+                      />
+                    )}
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span>{label}</span>
+                  </>
+                )}
               </NavLink>
             ))}
           </nav>
@@ -118,9 +130,14 @@ export function Layout() {
 
       {/* Main Content */}
       <main id="main-content" tabIndex={-1} className="mx-auto w-full min-w-0 max-w-6xl flex-1 overflow-x-clip px-4 pb-24 pt-6 focus:outline-none md:px-8 md:pb-12 md:pt-8">
-        <div key={location.pathname} className="aangan-page">
+        <motion.div
+          key={location.pathname}
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.18, ease: AANGAN_EASE }}
+        >
           <Outlet />
-        </div>
+        </motion.div>
       </main>
 
       {/* Mobile Bottom Nav */}
@@ -135,13 +152,25 @@ export function Layout() {
             end={to === '/'}
             className={({ isActive }) =>
               cn(
-                'flex min-h-[44px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 text-[10px] font-medium transition-colors sm:text-[11px]',
-                isActive ? 'bg-tulsi-soft text-tulsi' : 'text-ink-muted hover:text-ink'
+                'relative flex min-h-[44px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 text-[10px] font-medium transition-colors sm:text-[11px]',
+                isActive ? 'text-tulsi' : 'text-ink-muted hover:text-ink'
               )
             }
           >
-            <Icon className="h-4 w-4 shrink-0" />
-            <span className="truncate">{label}</span>
+            {({ isActive }) => (
+              <>
+                {isActive && (
+                  <motion.span
+                    layoutId="mobile-nav-pill"
+                    transition={AANGAN_SPRING}
+                    aria-hidden="true"
+                    className="absolute inset-0 -z-10 rounded-xl bg-tulsi-soft"
+                  />
+                )}
+                <Icon className="h-4 w-4 shrink-0" />
+                <span className="truncate">{label}</span>
+              </>
+            )}
           </NavLink>
         ))}
       </nav>
