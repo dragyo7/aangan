@@ -1,9 +1,15 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
-import { MapPin, Network, Plus, Search, Sparkles, Upload, Users, X } from 'lucide-react';
+import { Download, MapPin, Network, Plus, Search, Smartphone, Sparkles, Upload, Users, X } from 'lucide-react';
 import { api } from '../lib/api';
-import { parseVcfContacts, type ParsedContact } from '../lib/vcard';
+import {
+  downloadVcfContacts,
+  isContactPickerSupported,
+  parseVcfContacts,
+  pickPhoneContacts,
+  type ParsedContact,
+} from '../lib/vcard';
 import type { Gender, Relative } from '../types/api';
 import { formatRelativeDate, languageLabel, relationshipDisplay } from '../lib/utils';
 import { Avatar, Badge, Button, Card, Dialog, EmptyState, Input } from '../components/ui';
@@ -19,6 +25,8 @@ export function RelativesPage() {
   const [vcfSelected, setVcfSelected] = useState<Set<number>>(new Set());
   const [vcfBusy, setVcfBusy] = useState(false);
   const [vcfStatus, setVcfStatus] = useState<string | null>(null);
+  const [pickerNotice, setPickerNotice] = useState<string | null>(null);
+  const canPickContacts = isContactPickerSupported();
 
   const sharedSnippet = [
     searchParams.get('shared_title'),
@@ -75,6 +83,34 @@ export function RelativesPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {canPickContacts && (
+            <Button
+              variant="outline"
+              onClick={async () => {
+                setPickerNotice(null);
+                try {
+                  const picked = await pickPhoneContacts();
+                  if (picked.length === 0) return;
+                  const existingNames = new Set(relatives.map((r) => r.full_name.trim().toLowerCase()));
+                  setVcfContacts(picked);
+                  setVcfSelected(
+                    new Set(
+                      picked
+                        .map((c, i) => (existingNames.has(c.full_name.trim().toLowerCase()) ? -1 : i))
+                        .filter((i) => i >= 0)
+                    )
+                  );
+                  setVcfStatus(null);
+                  setVcfOpen(true);
+                } catch {
+                  setPickerNotice('Contact picker was cancelled or unavailable. You can import a .vcf file instead.');
+                }
+              }}
+            >
+              <Smartphone className="h-4 w-4" />
+              Pick from phone
+            </Button>
+          )}
           <Button
             variant="outline"
             onClick={() => {
@@ -87,6 +123,18 @@ export function RelativesPage() {
             <Upload className="h-4 w-4" />
             Import .vcf
           </Button>
+          {relatives.some((r) => !r.is_self) && (
+            <Button
+              variant="outline"
+              onClick={() => {
+                const n = downloadVcfContacts(relatives);
+                setPickerNotice(n > 0 ? `Exported ${n} family contact(s) as .vcf.` : null);
+              }}
+            >
+              <Download className="h-4 w-4" />
+              Export .vcf
+            </Button>
+          )}
           <Link to="/tree">
             <Button variant="outline">
               <Network className="h-4 w-4" />
@@ -99,6 +147,12 @@ export function RelativesPage() {
           </Button>
         </div>
       </div>
+
+      {pickerNotice && (
+        <p role="status" className="rounded-xl bg-tulsi-soft/60 px-4 py-2 text-xs text-tulsi">
+          {pickerNotice}
+        </p>
+      )}
 
       {sharedSnippet && (
         <div className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-tulsi/30 bg-tulsi-soft/55 px-4 py-3 text-sm">

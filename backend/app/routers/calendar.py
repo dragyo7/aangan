@@ -14,7 +14,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -24,6 +24,7 @@ from app.database import get_db
 from app.models import CalendarFeed, ImportantDate, Relative, Reminder
 from app.routers.helpers import utcnow
 from app.security import client_ip, rate_limiter
+from app.services.festivals import FESTIVALS
 
 router = APIRouter(prefix="/calendar", tags=["Calendar Sync"])
 
@@ -58,16 +59,51 @@ def _ics_escape(value: str) -> str:
         value.replace("\\", "\\\\")
         .replace(";", "\\;")
         .replace(",", "\\,")
-        .replace("\r\n", " ")
-        .replace("\n", " ")
-        .replace("\r", " ")
+        .replace("\r\n", "\\n")
+        .replace("\n", "\\n")
+        .replace("\r", "\\n")
     )
+
+
+def _ics_fold(line: str, max_octets: int = 75) -> str:
+    """RFC 5545 UTF-8 octet line folding without splitting multibyte characters."""
+    encoded = line.encode("utf-8")
+    if len(encoded) <= max_octets:
+        return line
+
+    chunks: list[str] = []
+    current = ""
+    current_bytes = 0
+    limit = max_octets
+    for ch in line:
+        ch_bytes = len(ch.encode("utf-8"))
+        if current and current_bytes + ch_bytes > limit:
+            chunks.append(current)
+            current = " " + ch
+            current_bytes = 1 + ch_bytes
+            limit = max_octets
+        else:
+            current += ch
+            current_bytes += ch_bytes
+    if current:
+        chunks.append(current)
+    return "\r\n".join(chunks)
 
 
 def _ics_dt(dt: datetime) -> str:
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
     return dt.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def _valarm(trigger: str, description: str) -> list[str]:
+    return [
+        "BEGIN:VALARM",
+        "ACTION:DISPLAY",
+        f"TRIGGER:{trigger}",
+        f"DESCRIPTION:{_ics_escape(description)}",
+        "END:VALARM",
+    ]
 
 
 def _status_out(feed: CalendarFeed | None) -> CalendarFeedStatusOut:
@@ -137,6 +173,10 @@ def download_calendar_feed(
     token: str,
     request: Request,
     db: Annotated[Session, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    festivals: bool = Query(default=False, description="Include upcoming Indian festivals (2027-2028)."),
+    alarms: bool = Query(default=True, description="Include gentle VALARM display alerts."),
+    download: bool = Query(default=False, description="Return as attachment for offline calendar import."),
 ) -> Response:
     rate_limiter.check(f"calendar:feed:{client_ip(request)}", limit=12, window_seconds=60)
     if len(token) < 24 or len(token) > 128:
@@ -161,6 +201,7 @@ def download_calendar_feed(
     )
     dates = db.query(ImportantDate).filter(ImportantDate.owner_id == feed.owner_id).all()
 
+    origin = settings.public_app_url.rstrip("/") or str(request.base_url).rstrip("/")
     now_dt = _ics_dt(utcnow())
     lines = [
         "BEGIN:VCALENDAR",
@@ -168,6 +209,9 @@ def download_calendar_feed(
         "PRODID:-//Aangan//Family Relationship Companion//EN",
         "CALSCALE:GREGORIAN",
         "METHOD:PUBLISH",
+        "X-WR-TIMEZONE:UTC",
+        "REFRESH-INTERVAL;VALUE=DURATION:PT6H",
+        "X-PUBLISHED-TTL:PT6H",
         f"X-WR-CALNAME:{_ics_escape(space.family_name + ' — Aangan')}",
     ]
 
@@ -177,6 +221,7 @@ def download_calendar_feed(
         if start.tzinfo is None:
             start = start.replace(tzinfo=timezone.utc)
         end = start + timedelta(minutes=15)
+        summary = f"{rem.title} ({who})"
         lines.extend(
             [
                 "BEGIN:VEVENT",
@@ -184,54 +229,89 @@ def download_calendar_feed(
                 f"DTSTAMP:{now_dt}",
                 f"DTSTART:{_ics_dt(start)}",
                 f"DTEND:{_ics_dt(end)}",
-                f"SUMMARY:{_ics_escape(f'{rem.title} ({who})')}",
-                "DESCRIPTION:Gentle reminder from your private Aangan.",
+                f"SUMMARY:{_ics_escape(summary)}",
+                f"DESCRIPTION:{_ics_escape(f'Gentle reminder from your private Aangan. Prepare: {origin}/relatives/{rem.relative_id}')}",
             ]
         )
         rrule = _CADENCE_TO_RRULE.get(rem.cadence)
         if rrule:
             lines.append(f"RRULE:{rrule}")
+        if alarms:
+            lines.extend(_valarm("-PT30M", f"Upcoming call: {summary}"))
         lines.append("END:VEVENT")
 
     for d in dates:
         who = rel_names.get(d.relative_id, "Family")
         ds = d.date_value.strftime("%Y%m%d")
+        ds_end = (d.date_value + timedelta(days=1)).strftime("%Y%m%d")
+        summary = f"{d.title} — {who}"
         lines.extend(
             [
                 "BEGIN:VEVENT",
                 f"UID:aangan-date-{d.id}@aangan.app",
                 f"DTSTAMP:{now_dt}",
                 f"DTSTART;VALUE=DATE:{ds}",
-                f"SUMMARY:{_ics_escape(f'{d.title} — {who}')}",
+                f"DTEND;VALUE=DATE:{ds_end}",
+                f"SUMMARY:{_ics_escape(summary)}",
+                f"DESCRIPTION:{_ics_escape(f'Family date from Aangan. Prepare: {origin}/relatives/{d.relative_id}')}",
             ]
         )
         if d.is_recurring_yearly:
             lines.append("RRULE:FREQ=YEARLY")
+        if alarms:
+            lines.extend(_valarm("-PT15H", f"Tomorrow: {summary}"))
         lines.append("END:VEVENT")
 
     for rel in relatives:
         if rel.birth_date is not None and not rel.is_self:
             ds = rel.birth_date.strftime("%Y%m%d")
+            ds_end = (rel.birth_date + timedelta(days=1)).strftime("%Y%m%d")
+            summary = f"{rel.full_name} — Birthday"
             lines.extend(
                 [
                     "BEGIN:VEVENT",
                     f"UID:aangan-bday-{rel.id}@aangan.app",
                     f"DTSTAMP:{now_dt}",
                     f"DTSTART;VALUE=DATE:{ds}",
-                    f"SUMMARY:{_ics_escape(f'{rel.full_name} — Birthday')}",
+                    f"DTEND;VALUE=DATE:{ds_end}",
+                    f"SUMMARY:{_ics_escape(summary)}",
+                    f"DESCRIPTION:{_ics_escape(f'Birthday reminder from Aangan. Prepare: {origin}/relatives/{rel.id}')}",
                     "RRULE:FREQ=YEARLY",
-                    "END:VEVENT",
                 ]
             )
+            if alarms:
+                lines.extend(_valarm("-PT15H", f"Tomorrow: {summary}"))
+            lines.append("END:VEVENT")
+
+    if festivals:
+        for fest in FESTIVALS:
+            ds = fest.date_value.strftime("%Y%m%d")
+            ds_end = (fest.date_value + timedelta(days=1)).strftime("%Y%m%d")
+            approx_note = " (Approximate lunar date; may vary by region.)" if fest.approximate else ""
+            lines.extend(
+                [
+                    "BEGIN:VEVENT",
+                    f"UID:aangan-fest-{fest.id}@aangan.app",
+                    f"DTSTAMP:{now_dt}",
+                    f"DTSTART;VALUE=DATE:{ds}",
+                    f"DTEND;VALUE=DATE:{ds_end}",
+                    f"SUMMARY:{_ics_escape(fest.name)}",
+                    f"DESCRIPTION:{_ics_escape(fest.greeting_hint + approx_note + f' Send warm wishes via Aangan: {origin}/relatives')}",
+                ]
+            )
+            if alarms:
+                lines.extend(_valarm("-PT15H", f"Tomorrow: {fest.name}"))
+            lines.append("END:VEVENT")
 
     lines.append("END:VCALENDAR")
-    body = "\r\n".join(lines) + "\r\n"
+    body = "\r\n".join(_ics_fold(line) for line in lines) + "\r\n"
+    disposition = "attachment" if download else "inline"
     return Response(
         content=body,
         media_type="text/calendar; charset=utf-8",
         headers={
             "Cache-Control": "no-store, private",
             "Referrer-Policy": "no-referrer",
-            "Content-Disposition": 'inline; filename="aangan-calendar.ics"',
+            "Content-Disposition": f'{disposition}; filename="aangan-calendar.ics"',
         },
     )

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseVcfContacts } from './vcard';
+import { exportVcfContacts, parseVcfContacts } from './vcard';
 
 describe('parseVcfContacts', () => {
   it('parses vCard 3.0/4.0 contacts with folded lines, phone, email, birthday, and city', () => {
@@ -50,5 +50,30 @@ describe('parseVcfContacts', () => {
     expect(contacts).toHaveLength(2);
     expect(contacts[0].birth_date).toBeNull();
     expect(contacts[1].full_name).toBe('Rajesh Sharma');
+  });
+
+  it('round-trips exported contacts and omits self profile', () => {
+    const vcf = exportVcfContacts([
+      { full_name: 'Aarav', nickname: null, phone: null, email: null, birth_date: null, city: null, is_self: true },
+      {
+        full_name: 'Kamla Sharma',
+        nickname: 'Dadi',
+        phone: '+91 98000 00004',
+        email: 'kamla@example.com',
+        birth_date: '1950-05-12',
+        city: 'Udaipur',
+        is_self: false,
+      },
+    ]);
+    expect(vcf).not.toContain('Aarav');
+    const parsed = parseVcfContacts(vcf);
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0]).toEqual({
+      full_name: 'Kamla Sharma',
+      phone: '+91 98000 00004',
+      email: 'kamla@example.com',
+      birth_date: '1950-05-12',
+      city: 'Udaipur',
+    });
   });
 });

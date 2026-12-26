@@ -5,20 +5,27 @@ import {
   ArrowLeft,
   Bell,
   CalendarHeart,
+  CalendarPlus,
   CheckCircle2,
   Copy,
+  Download,
   Edit3,
   ExternalLink,
   History,
   Link2,
   Link2Off,
+  Mail,
   MapPin,
   MessageCircle,
   Phone,
   Printer,
+  Send,
+  Share2,
   ShieldCheck,
+  Smartphone,
   Sparkles,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import type {
@@ -54,8 +61,22 @@ import {
 import { MemoryProposalList } from '../components/MemoryProposalList';
 import { RelativeFormDialog } from '../components/RelativeFormDialog';
 import { loadDraft, saveDraft } from '../lib/drafts';
-import { sourceLanguage, telUrl, whatsappRelativeUrl, whatsappShareUrl } from '../lib/share';
+import {
+  downloadSingleIcs,
+  googleCalendarEventUrl,
+  mailtoUrl,
+  mapsUrl,
+  nativeShareOrCopy,
+  smsUrl,
+  sourceLanguage,
+  telegramShareUrl,
+  telUrl,
+  whatsappRelativeUrl,
+  whatsappShareUrl,
+} from '../lib/share';
 import { VoiceRecorder } from '../components/VoiceRecorder';
+import { WhatsAppComposerDialog } from '../components/WhatsAppComposerDialog';
+import { WhatsAppImportDialog } from '../components/WhatsAppImportDialog';
 
 function MutationError({ error }: { error: Error | null }) {
   if (!error) return null;
@@ -115,6 +136,8 @@ export function RelativeProfilePage() {
   const [editingMemoryText, setEditingMemoryText] = useState('');
   const [profileError, setProfileError] = useState<string | null>(null);
   const [keepsakeOpen, setKeepsakeOpen] = useState(false);
+  const [waComposerOpen, setWaComposerOpen] = useState(false);
+  const [waImportOpen, setWaImportOpen] = useState(false);
 
   useEffect(() => {
     if (id) saveDraft(id, noteContent);
@@ -397,17 +420,15 @@ export function RelativeProfilePage() {
                   Call
                 </a>
               )}
-              {relative.phone && whatsappRelativeUrl(relative.phone) && (
-                <a
-                  href={whatsappRelativeUrl(relative.phone) ?? undefined}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-tulsi/30 bg-tulsi-soft/60 px-3 text-xs font-medium text-tulsi hover:bg-tulsi-soft"
-                >
-                  <MessageCircle className="h-3.5 w-3.5" />
-                  WhatsApp
-                </a>
-              )}
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setWaComposerOpen(true)}
+                className="border-tulsi/30 bg-tulsi-soft/60 text-tulsi hover:bg-tulsi-soft"
+              >
+                <MessageCircle className="h-3.5 w-3.5" />
+                WhatsApp
+              </Button>
               <Button variant="outline" size="sm" onClick={() => contactedMut.mutate()}>
                 <CheckCircle2 className="h-4 w-4 text-tulsi" />
                 Mark contacted
@@ -496,11 +517,25 @@ export function RelativeProfilePage() {
                   {relative.phone}
                 </a>
               )}
-              {relative.city && (
-                <span className="inline-flex items-center gap-1">
+              {relative.email && mailtoUrl(relative.email) && (
+                <a
+                  href={mailtoUrl(relative.email) ?? undefined}
+                  className="inline-flex items-center gap-1 font-medium text-tulsi hover:underline"
+                >
+                  <Mail className="h-3.5 w-3.5" />
+                  {relative.email}
+                </a>
+              )}
+              {relative.city && mapsUrl(relative.city) && (
+                <a
+                  href={mapsUrl(relative.city) ?? undefined}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 hover:text-tulsi hover:underline"
+                >
                   <MapPin className="h-3.5 w-3.5" />
                   {relative.city}
-                </span>
+                </a>
               )}
               <span>{languageLabel(relative.preferred_language)}</span>
               <span>Last contacted: {formatRelativeDate(relative.last_contacted_at)}</span>
@@ -684,11 +719,17 @@ export function RelativeProfilePage() {
           {/* Post-call Note Composer */}
           {!relative.is_self && (
             <Card className="p-6">
-              <div className="mb-3 flex items-center gap-2">
-                <MessageCircle className="h-4 w-4 text-tulsi" />
-                <h2 className="font-display text-2xl font-semibold text-ink">
-                  After your call
-                </h2>
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <MessageCircle className="h-4 w-4 text-tulsi" />
+                  <h2 className="font-display text-2xl font-semibold text-ink">
+                    After your call
+                  </h2>
+                </div>
+                <Button size="sm" variant="outline" onClick={() => setWaImportOpen(true)}>
+                  <Upload className="h-3.5 w-3.5" />
+                  Import WhatsApp chat (.txt)
+                </Button>
               </div>
               <p className="mb-4 text-xs text-ink-muted">
                 Jot down a quick typed or voice note (≤30s). Aangan will propose useful memories for
@@ -877,8 +918,42 @@ export function RelativeProfilePage() {
                       <p className="font-medium text-ink">{d.title}</p>
                       <span className="text-ink-muted">{formatShortDate(d.date_value)}</span>
                     </div>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1">
                       {d.days_until !== null && <Badge tone="neutral">{d.days_until}d</Badge>}
+                      <a
+                        href={googleCalendarEventUrl({
+                          title: `${d.title} — ${relative.full_name}`,
+                          start: d.date_value,
+                          allDay: true,
+                          recurrenceRule: d.is_recurring_yearly ? 'FREQ=YEARLY' : null,
+                          details: `Prepare in Aangan: ${window.location.origin}/relatives/${relative.id}`,
+                        })}
+                        target="_blank"
+                        rel="noreferrer"
+                        aria-label={`Add ${d.title} to Google Calendar`}
+                        title="Add to Google Calendar"
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-muted hover:bg-surface hover:text-tulsi"
+                      >
+                        <CalendarPlus className="h-3.5 w-3.5" />
+                      </a>
+                      <button
+                        type="button"
+                        aria-label={`Download .ics for ${d.title}`}
+                        title="Download .ics for Apple Calendar or Outlook"
+                        onClick={() =>
+                          downloadSingleIcs({
+                            uid: `aangan-date-${d.id}@aangan.app`,
+                            title: `${d.title} — ${relative.full_name}`,
+                            start: d.date_value,
+                            allDay: true,
+                            recurrenceRule: d.is_recurring_yearly ? 'FREQ=YEARLY' : null,
+                            details: `Prepare in Aangan: ${window.location.origin}/relatives/${relative.id}`,
+                          })
+                        }
+                        className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-ink-muted hover:bg-surface hover:text-tulsi"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                      </button>
                       <button
                         type="button"
                         aria-label={`Delete date ${d.title}`}
@@ -1175,16 +1250,47 @@ export function RelativeProfilePage() {
                 </Button>
               </div>
             </div>
-            <div className="flex flex-wrap justify-between gap-2 pt-2">
+            <div className="flex flex-wrap items-center gap-2 pt-2">
               <a
                 href={whatsappShareUrl(freshShare.share_url)}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-tulsi px-4 text-sm font-medium text-white hover:opacity-95"
+                className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-tulsi px-4 text-sm font-medium text-white hover:opacity-95"
               >
                 <MessageCircle className="h-4 w-4" />
-                Share on WhatsApp
+                WhatsApp
               </a>
+              <Button
+                variant="outline"
+                onClick={async () => {
+                  await nativeShareOrCopy({
+                    title: 'A message for you',
+                    text: 'A message for you 💚',
+                    url: freshShare.share_url,
+                  });
+                }}
+              >
+                <Share2 className="h-4 w-4" />
+                Share
+              </Button>
+              <a
+                href={telegramShareUrl(freshShare.share_url, 'A message for you 💚')}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-line-strong bg-surface px-3 text-xs font-medium text-ink hover:bg-courtyard"
+              >
+                <Send className="h-3.5 w-3.5" />
+                Telegram
+              </a>
+              {relative.phone && smsUrl(relative.phone, `A message for you: ${freshShare.share_url}`) && (
+                <a
+                  href={smsUrl(relative.phone, `A message for you: ${freshShare.share_url}`) ?? undefined}
+                  className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-line-strong bg-surface px-3 text-xs font-medium text-ink hover:bg-courtyard"
+                >
+                  <Smartphone className="h-3.5 w-3.5" />
+                  SMS
+                </a>
+              )}
               <a
                 href={freshShare.share_url}
                 target="_blank"
@@ -1192,9 +1298,9 @@ export function RelativeProfilePage() {
                 className="inline-flex items-center gap-1.5 text-sm font-medium text-tulsi hover:underline"
               >
                 <ExternalLink className="h-4 w-4" />
-                Open elder view
+                Open
               </a>
-              <Button onClick={() => setElderOpen(false)}>Done</Button>
+              <Button variant="ghost" onClick={() => setElderOpen(false)}>Done</Button>
             </div>
           </div>
         ) : (
@@ -1289,6 +1395,22 @@ export function RelativeProfilePage() {
           </form>
         )}
       </Dialog>
+
+      <WhatsAppComposerDialog
+        open={waComposerOpen}
+        onOpenChange={setWaComposerOpen}
+        relative={relative}
+      />
+      <WhatsAppImportDialog
+        open={waImportOpen}
+        onOpenChange={setWaImportOpen}
+        relativeName={relative.full_name}
+        onImport={(formatted) => {
+          setNoteContent((prev) => (prev.trim() ? `${prev.trim()}\n\n${formatted}` : formatted).slice(0, 3900));
+          setNoteSource('typed');
+          setNoteNotice('WhatsApp snippets loaded into the note box below. Review or trim them, then click Save note & propose memories.');
+        }}
+      />
     </div>
   );
 }

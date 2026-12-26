@@ -1,8 +1,15 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { CalendarPlus, Bell, CheckCircle2, Pause, Play, Plus, Trash2 } from 'lucide-react';
-import { googleCalendarUrl } from '../lib/share';
+import { Bell, CalendarPlus, CheckCircle2, Download, MessageCircle, Pause, Phone, Play, Plus, Trash2 } from 'lucide-react';
+import {
+  downloadSingleIcs,
+  googleCalendarUrl,
+  outlookCalendarEventUrl,
+  reminderToCalendarEvent,
+  telUrl,
+  whatsappRelativeUrl,
+} from '../lib/share';
 import { api } from '../lib/api';
 import type { Relative, Reminder, ReminderCadence } from '../types/api';
 import { formatDueDate } from '../lib/utils';
@@ -38,6 +45,7 @@ export function RemindersPage() {
   });
 
   const nonSelf = relatives.filter((r) => !r.is_self);
+  const relativeById = new Map(relatives.map((r) => [r.id, r]));
 
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ['reminders'] });
@@ -180,23 +188,71 @@ export function RemindersPage() {
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                {!rem.is_paused && (
-                  <Button size="sm" onClick={() => completeMut.mutate(rem.id)}>
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    Mark contacted
-                  </Button>
-                )}
-                {!rem.is_paused && (
-                  <a
-                    href={googleCalendarUrl(rem)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-xs font-medium text-ink hover:bg-courtyard"
-                  >
-                    <CalendarPlus className="h-3.5 w-3.5" />
-                    Add to Google Calendar
-                  </a>
-                )}
+                {!rem.is_paused && (() => {
+                  const rel = relativeById.get(rem.relative_id);
+                  const callHref = rel?.phone ? telUrl(rel.phone) : null;
+                  const waHref = rel?.phone ? whatsappRelativeUrl(rel.phone, `Namaste! Thinking of you—calling soon about ${rem.title}.`) : null;
+                  const calEvent = reminderToCalendarEvent(rem);
+                  return (
+                    <>
+                      {callHref && (
+                        <a
+                          href={callHref}
+                          aria-label={`Call ${rem.relative_name ?? 'relative'}`}
+                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-tulsi px-3 text-xs font-medium text-white hover:opacity-95"
+                        >
+                          <Phone className="h-3.5 w-3.5" />
+                          Call
+                        </a>
+                      )}
+                      {waHref && (
+                        <a
+                          href={waHref}
+                          target="_blank"
+                          rel="noreferrer"
+                          aria-label={`WhatsApp ${rem.relative_name ?? 'relative'}`}
+                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-tulsi/30 bg-tulsi-soft/60 px-3 text-xs font-medium text-tulsi hover:bg-tulsi-soft"
+                        >
+                          <MessageCircle className="h-3.5 w-3.5" />
+                          WhatsApp
+                        </a>
+                      )}
+                      <Button size="sm" onClick={() => completeMut.mutate(rem.id)}>
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Mark contacted
+                      </Button>
+                      <a
+                        href={googleCalendarUrl(rem)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-2.5 text-xs font-medium text-ink hover:bg-courtyard"
+                        title="Add to Google Calendar"
+                      >
+                        <CalendarPlus className="h-3.5 w-3.5" />
+                        Google
+                      </a>
+                      <a
+                        href={outlookCalendarEventUrl(calEvent)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-2.5 text-xs font-medium text-ink hover:bg-courtyard"
+                        title="Add to Outlook Calendar"
+                      >
+                        Outlook
+                      </a>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        aria-label={`Download .ics for ${rem.title}`}
+                        title="Download .ics for Apple Calendar or Outlook"
+                        onClick={() => downloadSingleIcs(calEvent)}
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        .ics
+                      </Button>
+                    </>
+                  );
+                })()}
                 <Button size="sm" variant="outline" onClick={() => togglePause.mutate(rem)}>
                   {rem.is_paused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
                   {rem.is_paused ? 'Resume' : 'Pause'}

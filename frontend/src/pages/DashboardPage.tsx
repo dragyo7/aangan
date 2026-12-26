@@ -5,8 +5,11 @@ import {
   ArrowRight,
   Bell,
   CalendarHeart,
+  CalendarPlus,
   CheckCircle2,
   Clock,
+  Download,
+  MessageCircle,
   MessageSquarePlus,
   Search,
   Sparkles,
@@ -16,6 +19,7 @@ import {
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { getUpcomingFestivals } from '../lib/festivals';
+import { downloadSingleIcs, googleCalendarEventUrl } from '../lib/share';
 import type { DashboardData } from '../types/api';
 import {
   formatDueDate,
@@ -218,12 +222,47 @@ export function DashboardPage() {
               <p className="text-xs text-ink-muted">{upcomingFestivals[0].greetingHint}</p>
             </div>
           </div>
-          <Link to="/relatives">
-            <Button size="sm" variant="outline">
-              Choose relative
-              <ArrowRight className="h-3.5 w-3.5" />
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href={`https://wa.me/?text=${encodeURIComponent(upcomingFestivals[0].greetingHint)}`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-tulsi px-3 text-xs font-medium text-white hover:opacity-95"
+            >
+              <MessageCircle className="h-3.5 w-3.5" />
+              Wish on WhatsApp
+            </a>
+            <a
+              href={googleCalendarEventUrl({
+                title: upcomingFestivals[0].name,
+                start: upcomingFestivals[0].date,
+                allDay: true,
+                details: upcomingFestivals[0].greetingHint,
+              })}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-2.5 text-xs font-medium text-ink hover:bg-courtyard"
+            >
+              <CalendarPlus className="h-3.5 w-3.5" />
+              Google Cal
+            </a>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                downloadSingleIcs({
+                  uid: `aangan-fest-${upcomingFestivals[0].id}@aangan.app`,
+                  title: upcomingFestivals[0].name,
+                  start: upcomingFestivals[0].date,
+                  allDay: true,
+                  details: upcomingFestivals[0].greetingHint,
+                })
+              }
+            >
+              <Download className="h-3.5 w-3.5" />
+              .ics
             </Button>
-          </Link>
+          </div>
         </div>
       )}
 

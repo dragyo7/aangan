@@ -73,6 +73,29 @@ def test_calendar_feed_rotate_privacy_and_revoke(client):
     assert client.get(f"{API}/calendar/feed/{tok1}.ics").status_code == 404
     assert client.get(f"{API}/calendar/feed/{tok2}.ics").status_code == 200
 
+    # VALARM default on, alarms=0 disables, festivals=1 adds Indian festivals, download=1 sets attachment
+    assert "BEGIN:VALARM" in body
+    assert "TRIGGER:-PT30M" in body
+    assert "TRIGGER:-PT15H" in body
+    assert "Diwali" not in body
+
+    fest_ics = client.get(f"{API}/calendar/feed/{tok2}.ics?festivals=1&alarms=0&download=1")
+    assert fest_ics.status_code == 200
+    assert fest_ics.headers["content-disposition"].startswith("attachment;")
+    assert "Diwali" in fest_ics.text
+    assert "BEGIN:VALARM" not in fest_ics.text
+
+    # UTF-8 octet line folding never splits multibyte Devanagari characters
+    long_rel = client.post(
+        f"{API}/relatives",
+        json={"full_name": "श्रीमती कमला देवी शर्मा (दादी जी उदयपुर वाली)", "birth_date": "1949-08-15"},
+    ).json()
+    folded_res = client.get(f"{API}/calendar/feed/{tok2}.ics")
+    assert folded_res.status_code == 200
+    for line in folded_res.text.split("\r\n"):
+        assert len(line.encode("utf-8")) <= 75
+    assert long_rel["id"] in folded_res.text.replace("\r\n ", "")
+
     # Revoking returns HTTP 410
     rev = client.delete(f"{API}/calendar")
     assert rev.status_code == 200 and rev.json()["enabled"] is False
