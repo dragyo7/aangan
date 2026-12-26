@@ -225,6 +225,7 @@ export function RemindersPage() {
                         href={googleCalendarUrl(rem)}
                         target="_blank"
                         rel="noreferrer"
+                        aria-label="Add to Google Calendar"
                         className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-2.5 text-xs font-medium text-ink hover:bg-courtyard"
                         title="Add to Google Calendar"
                       >

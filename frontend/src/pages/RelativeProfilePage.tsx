@@ -1255,6 +1255,7 @@ export function RelativeProfilePage() {
                 href={whatsappShareUrl(freshShare.share_url)}
                 target="_blank"
                 rel="noreferrer"
+                aria-label="Share on WhatsApp"
                 className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-tulsi px-4 text-sm font-medium text-white hover:opacity-95"
               >
                 <MessageCircle className="h-4 w-4" />
