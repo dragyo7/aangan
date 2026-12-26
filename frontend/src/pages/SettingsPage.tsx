@@ -1,11 +1,18 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, Calendar, Copy, Download, Link2, Link2Off, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
+import { AlertTriangle, Calendar, Copy, Download, ExternalLink, Link2, Link2Off, Plug, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { copyTextSafely } from '../lib/share';
-import type { ElderLink, VoiceStatus } from '../types/api';
+import {
+  buildCalendarFeedUrl,
+  copyTextSafely,
+  googleCalendarSubscribeUrl,
+  outlookCalendarSubscribeUrl,
+  webcalUrl,
+} from '../lib/share';
+import { downloadVcfContacts, isContactPickerSupported } from '../lib/vcard';
+import type { ElderLink, Relative, VoiceStatus } from '../types/api';
 import { formatDateTime } from '../lib/utils';
 import { Badge, Button, Card, Dialog, Input, Label } from '../components/ui';
 import { PrivacyCard } from '../components/PrivacyCard';
@@ -24,6 +31,21 @@ export function SettingsPage() {
   const [exportError, setExportError] = useState<string | null>(null);
   const [freshCalUrl, setFreshCalUrl] = useState<string | null>(null);
   const [calCopied, setCalCopied] = useState(false);
+  const [calFestivals, setCalFestivals] = useState(true);
+  const [calAlarms, setCalAlarms] = useState(true);
+  const [vcfNotice, setVcfNotice] = useState<string | null>(null);
+
+  const { data: relatives = [] } = useQuery({
+    queryKey: ['relatives'],
+    queryFn: () => api.get<Relative[]>('/api/v1/relatives'),
+  });
+
+  const activeFeedUrl = freshCalUrl
+    ? buildCalendarFeedUrl(freshCalUrl, { festivals: calFestivals, alarms: calAlarms })
+    : null;
+  const activeDownloadUrl = freshCalUrl
+    ? buildCalendarFeedUrl(freshCalUrl, { festivals: calFestivals, alarms: calAlarms, download: true })
+    : null;
 
   const { data: calStatus, refetch: refetchCal } = useQuery({
     queryKey: ['calendar-feed'],
@@ -314,25 +336,200 @@ export function SettingsPage() {
             )}
           </div>
         </div>
-        {freshCalUrl && (
-          <div className="mt-4 space-y-2 rounded-xl border border-tulsi/25 bg-tulsi-soft/50 p-3.5">
-            <Label htmlFor="ics-feed-url">Copy this subscription URL now (shown once)</Label>
+        {activeFeedUrl && (
+          <div className="mt-4 space-y-3 rounded-xl border border-tulsi/25 bg-tulsi-soft/50 p-4">
+            <div className="flex flex-wrap gap-4 text-xs text-ink">
+              <label className="inline-flex cursor-pointer items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={calFestivals}
+                  onChange={(e) => setCalFestivals(e.target.checked)}
+                  className="h-4 w-4 accent-tulsi"
+                />
+                Include Indian festivals (2027–2028)
+              </label>
+              <label className="inline-flex cursor-pointer items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={calAlarms}
+                  onChange={(e) => setCalAlarms(e.target.checked)}
+                  className="h-4 w-4 accent-tulsi"
+                />
+                Include gentle alerts (VALARM)
+              </label>
+            </div>
+            <div>
+              <Label htmlFor="ics-feed-url">Copy this subscription URL now (shown once)</Label>
+              <div className="flex flex-wrap gap-2">
+                <Input id="ics-feed-url" readOnly value={activeFeedUrl} className="min-w-0 flex-1 bg-surface" />
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={async () => {
+                    const ok = await copyTextSafely(activeFeedUrl);
+                    setCalCopied(ok);
+                  }}
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                  {calCopied ? 'Copied' : 'Copy'}
+                </Button>
+              </div>
+            </div>
             <div className="flex flex-wrap gap-2">
-              <Input id="ics-feed-url" readOnly value={freshCalUrl} className="min-w-0 flex-1 bg-surface" />
+              <a
+                href={googleCalendarSubscribeUrl(activeFeedUrl)}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-tulsi px-3 text-xs font-medium text-white hover:opacity-95"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                Add to Google Calendar
+              </a>
+              <a
+                href={webcalUrl(activeFeedUrl)}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-xs font-medium text-ink hover:bg-courtyard"
+              >
+                <Calendar className="h-3.5 w-3.5" />
+                Apple Calendar (webcal)
+              </a>
+              <a
+                href={outlookCalendarSubscribeUrl(activeFeedUrl, `${user?.family_space.family_name ?? 'Aangan'} Family`)}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-xs font-medium text-ink hover:bg-courtyard"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                Outlook Web
+              </a>
+              {activeDownloadUrl && (
+                <a
+                  href={activeDownloadUrl}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-xs font-medium text-ink hover:bg-courtyard"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Download .ics snapshot
+                </a>
+              )}
+            </div>
+          </div>
+        )}
+      </Card>
+
+      {/* Connected Apps & Integrations Hub */}
+      <Card className="p-5 sm:p-6">
+        <div className="mb-4">
+          <h2 className="flex items-center gap-2 font-display text-2xl font-semibold text-ink">
+            <Plug className="h-5 w-5 text-tulsi" />
+            Integrations &amp; Connected Channels
+          </h2>
+          <p className="mt-1 text-xs leading-relaxed text-ink-muted">
+            Zero-API integrations work today with no external account lock-in or background access to your private chats.
+          </p>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="rounded-xl border border-line bg-ivory/60 p-3.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-ink">WhatsApp (Zero-API)</span>
+              <Badge tone="tulsi">Ready</Badge>
+            </div>
+            <p className="mt-1 text-ink-muted">
+              Template composer with Sarvam translation, direct <code>wa.me</code> links, Elder Link sharing, and local-only <code>.txt</code> chat export import on each relative profile.
+            </p>
+          </div>
+          <div className="rounded-xl border border-line bg-ivory/60 p-3.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-ink">Google, Apple &amp; Outlook</span>
+              <Badge tone="tulsi">Ready</Badge>
+            </div>
+            <p className="mt-1 text-ink-muted">
+              Private revocable <code>.ics</code> feed above with <code>VALARM</code> alerts, plus one-tap Google, Outlook, and <code>.ics</code> downloads on reminders, birthdays, and festivals.
+            </p>
+          </div>
+          <div className="rounded-xl border border-line bg-ivory/60 p-3.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-ink">Phone Contacts (.vcf)</span>
+              <Badge tone="tulsi">Ready</Badge>
+            </div>
+            <p className="mt-1 text-ink-muted">
+              Local <code>.vcf</code> import/export{isContactPickerSupported() ? ' and native Android Contact Picker detected on this device.' : ' (native Contact Picker lights up automatically on Android Chrome).'}
+            </p>
+            <div className="mt-2.5 flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  const n = downloadVcfContacts(relatives);
+                  setVcfNotice(n > 0 ? `Exported ${n} family contact(s) as .vcf.` : 'Add a relative first to export contacts.');
+                }}
+              >
+                <Download className="h-3.5 w-3.5" />
+                Export family .vcf
+              </Button>
+              {vcfNotice && <span className="text-[11px] text-tulsi">{vcfNotice}</span>}
+            </div>
+          </div>
+          <div className="rounded-xl border border-line bg-ivory/60 p-3.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-ink">Telegram, SMS &amp; Email</span>
+              <Badge tone="tulsi">Ready</Badge>
+            </div>
+            <p className="mt-1 text-ink-muted">
+              Native OS share sheet, Telegram share links, direct <code>tel:</code>, <code>sms:</code>, <code>mailto:</code>, and city maps links on profiles.
+            </p>
+          </div>
+          <div className="rounded-xl border border-line bg-ivory/60 p-3.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-ink">Open AI &amp; Agent Ecosystem</span>
+              <Badge tone="tulsi">Open</Badge>
+            </div>
+            <p className="mt-1 text-ink-muted">
+              Supports <strong>Sarvam AI</strong>, any <strong>OpenAI-compatible / Ollama</strong> local LLM, a scoped <strong>MCP server</strong> (<code>mcp_server/</code>), and a <strong>Google ADK</strong> companion agent (<code>agents/aangan_adk/</code>). Active: <code>{voiceStatus?.active_provider ?? 'checking...'}</code>
+            </p>
+          </div>
+          <div className="rounded-xl border border-line bg-ivory/60 p-3.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-ink">GEDCOM 5.5.1 Tree Export</span>
+              <Badge tone="tulsi">Ready</Badge>
+            </div>
+            <p className="mt-1 text-ink-muted">
+              Download your family tree in the open <code>.ged</code> format for Gramps, FamilySearch, or Webtrees (structure only—zero private notes).
+            </p>
+            <div className="mt-2.5">
               <Button
                 size="sm"
                 variant="outline"
                 onClick={async () => {
-                  const ok = await copyTextSafely(freshCalUrl);
-                  setCalCopied(ok);
+                  try {
+                    const ged = await api.get<string>('/api/v1/relatives/export.ged');
+                    const blob = new Blob([ged], { type: 'text/plain;charset=utf-8' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `aangan-family-tree-${new Date().toISOString().slice(0, 10)}.ged`;
+                    document.body.appendChild(a);
+                    a.click();
+                    a.remove();
+                    URL.revokeObjectURL(url);
+                  } catch {
+                    setVcfNotice('Could not export GEDCOM file.');
+                  }
                 }}
               >
-                <Copy className="h-3.5 w-3.5" />
-                {calCopied ? 'Copied' : 'Copy'}
+                <Download className="h-3.5 w-3.5" />
+                Export .ged
               </Button>
             </div>
           </div>
-        )}
+          <div className="rounded-xl border border-dashed border-line-strong bg-surface/60 p-3.5 text-xs sm:col-span-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold text-ink">Optional API-gated connectors (not enabled)</span>
+              <Badge tone="neutral">Optional / Paid</Badge>
+            </div>
+            <p className="mt-1 text-ink-muted">
+              Two-way <strong>Google Calendar OAuth</strong>, <strong>WhatsApp Business Cloud API</strong> proactive reminders, and <strong>VAPID Web Push</strong> require external business verification or dedicated keys. See <code>docs/INTEGRATIONS_GUIDE.md</code> for setup blueprints.
+            </p>
+          </div>
+        </div>
       </Card>
 
       {/* Data Export */}

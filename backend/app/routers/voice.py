@@ -34,18 +34,32 @@ def voice_status(
     _user: Annotated[AuthenticatedUser, Depends(get_current_user)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> VoiceStatusOut:
+    mode = (settings.ai_provider or "auto").strip().lower()
+    if mode == "fallback":
+        active = "fallback"
+        msg = "Offline fallback mode is explicitly enabled (AI_PROVIDER=fallback)."
+    elif mode == "openai_compat" and settings.openai_compat_configured:
+        active = f"openai-compat:{settings.openai_compat_model}"
+        msg = f"OpenAI-compatible LLM ({settings.openai_compat_model}) is active for memories, starters, and translation."
+    elif settings.sarvam_configured and mode != "openai_compat":
+        active = "sarvam"
+        msg = "Sarvam AI is connected on the backend."
+    elif settings.openai_compat_configured:
+        active = f"openai-compat:{settings.openai_compat_model}"
+        msg = f"OpenAI-compatible LLM ({settings.openai_compat_model}) is active for memories, starters, and translation."
+    else:
+        active = "fallback"
+        msg = "No external AI key configured. Typing, grounded draft memories, and browser speech fallback remain active."
     return VoiceStatusOut(
         sarvam_configured=settings.sarvam_configured,
+        openai_compat_configured=settings.openai_compat_configured,
+        active_provider=active,
         stt_model=settings.sarvam_stt_model,
-        llm_model=settings.sarvam_llm_model,
+        llm_model=settings.openai_compat_model if active.startswith("openai-compat:") else settings.sarvam_llm_model,
         tts_model=settings.sarvam_tts_model,
         translate_model=settings.sarvam_translate_model,
         max_duration_seconds=settings.max_voice_duration_seconds,
-        message=(
-            "Sarvam AI is connected on the backend."
-            if settings.sarvam_configured
-            else "SARVAM_API_KEY is not configured. Typing, grounded draft memories, and browser speech fallback remain active."
-        ),
+        message=msg,
     )
 
 

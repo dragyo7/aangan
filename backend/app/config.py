@@ -49,6 +49,13 @@ class Settings(BaseSettings):
     sarvam_max_retries: int = 1
     sarvam_tts_cache_ttl_seconds: int = 86400
 
+    # Optional open/BYO LLM provider (Ollama, Gemini OpenAI-compat, Groq, OpenRouter, vLLM)
+    ai_provider: str = "auto"  # "auto" | "sarvam" | "openai_compat" | "fallback"
+    openai_compat_base_url: str = ""
+    openai_compat_api_key: str = ""
+    openai_compat_model: str = ""
+    openai_compat_timeout_seconds: float = 20.0
+
     # MVP voice cap (seconds)
     max_voice_duration_seconds: float = 30.0
     max_voice_bytes: int = 10 * 1024 * 1024  # 10 MB
@@ -75,6 +82,10 @@ class Settings(BaseSettings):
     @property
     def sarvam_configured(self) -> bool:
         return bool(self.sarvam_api_key.strip())
+
+    @property
+    def openai_compat_configured(self) -> bool:
+        return bool(self.openai_compat_base_url.strip() and self.openai_compat_model.strip())
 
     @property
     def supabase_configured(self) -> bool:

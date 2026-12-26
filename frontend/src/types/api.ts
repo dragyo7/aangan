@@ -238,6 +238,8 @@ export interface DashboardData {
 
 export interface VoiceStatus {
   sarvam_configured: boolean;
+  openai_compat_configured?: boolean;
+  active_provider?: string;
   stt_model: string;
   llm_model: string;
   tts_model: string;

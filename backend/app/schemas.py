@@ -370,6 +370,8 @@ class DashboardOut(BaseModel):
 # ── Voice / AI Endpoints ─────────────────────────────────────────────────────
 class VoiceStatusOut(BaseModel):
     sarvam_configured: bool
+    openai_compat_configured: bool = False
+    active_provider: str = "fallback"
     stt_model: str
     llm_model: str
     tts_model: str

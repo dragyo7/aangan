@@ -15,7 +15,7 @@ from app.auth import AuthenticatedUser, get_current_user
 from app.config import Settings, get_settings
 from app.database import get_db
 from app.kinship import derive_kinship
-from app.models import ConversationNote, ElderLink, ImportantDate, Memory, Relative, Reminder, TimelineEvent
+from app.models import ConversationNote, ElderLink, ImportantDate, Memory, Relative, RelationshipEdge, Reminder, TimelineEvent
 from app.routers.helpers import (
     display_relationship_for,
     enrich_memories_batch,
@@ -39,6 +39,7 @@ from app.schemas import (
     RelativeUpdateIn,
     TimelineItemOut,
 )
+from app.services.gedcom import export_gedcom
 from app.services.reminders import days_until_date, ensure_utc
 from app.services.timeline import build_relative_timeline
 from app.security import rate_limiter
@@ -81,6 +82,33 @@ def _starter_cache_set(key: str, value: object) -> None:
 def clear_starter_cache() -> None:
     with _starter_cache_lock:
         _starter_cache.clear()
+
+
+@router.get("/export.ged")
+def export_family_tree_gedcom(
+    user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> Response:
+    """Export the user's family tree as UTF-8 GEDCOM 5.5.1 (structure only, zero private notes)."""
+    from app.auth import ensure_family_space
+
+    rels = (
+        db.query(Relative)
+        .filter(Relative.owner_id == user.user_id)
+        .order_by(Relative.is_self.desc(), Relative.full_name.asc())
+        .all()
+    )
+    edges = db.query(RelationshipEdge).filter(RelationshipEdge.owner_id == user.user_id).all()
+    space = ensure_family_space(db, user.user_id, display_name="Aangan")
+    content = export_gedcom(rels, edges, family_name=space.family_name)
+    return Response(
+        content=content,
+        media_type="text/plain; charset=utf-8",
+        headers={
+            "Content-Disposition": 'attachment; filename="aangan-family-tree.ged"',
+            "Cache-Control": "no-store, private",
+        },
+    )
 
 
 @router.get("/kinship-path", response_model=KinshipResultOut)

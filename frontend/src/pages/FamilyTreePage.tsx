@@ -10,7 +10,7 @@ import {
   type Node,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { ArrowRight, Link2, Network, Plus, Printer, Trash2 } from 'lucide-react';
+import { ArrowRight, Download, Link2, Network, Plus, Printer, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
 import type { FamilyTree, KinshipResult, RelationType, TreeNode } from '../types/api';
 import { Badge, Button, Card, Dialog, EmptyState, Label, Select } from '../components/ui';
@@ -24,6 +24,27 @@ export function FamilyTreePage() {
   const [toId, setToId] = useState('');
   const [relationType, setRelationType] = useState<RelationType>('parent');
   const [edgeError, setEdgeError] = useState<string | null>(null);
+  const [gedBusy, setGedBusy] = useState(false);
+
+  const handleExportGedcom = async () => {
+    setGedBusy(true);
+    try {
+      const ged = await api.get<string>('/api/v1/relatives/export.ged');
+      const blob = new Blob([ged], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `aangan-family-tree-${new Date().toISOString().slice(0, 10)}.ged`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setEdgeError(err instanceof Error ? err.message : 'Could not export GEDCOM file.');
+    } finally {
+      setGedBusy(false);
+    }
+  };
 
   // Kinship Explorer
   const [checkFrom, setCheckFrom] = useState('');
@@ -225,18 +246,28 @@ export function FamilyTreePage() {
             Interactive map laid out by generation. Kinship labels are computed deterministically from these edges.
           </p>
         </div>
-        <Button
-          onClick={() => {
-            setFromId(tree?.nodes[0]?.id ?? '');
-            setToId(tree?.nodes[1]?.id ?? '');
-            setEdgeError(null);
-            setEdgeOpen(true);
-          }}
-          disabled={!tree || tree.nodes.length < 2}
-        >
-          <Plus className="h-4 w-4" />
-          Connect relatives
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            disabled={gedBusy || !tree || tree.nodes.length === 0}
+            onClick={() => void handleExportGedcom()}
+          >
+            <Download className="h-4 w-4" />
+            {gedBusy ? 'Exporting...' : 'Export GEDCOM (.ged)'}
+          </Button>
+          <Button
+            onClick={() => {
+              setFromId(tree?.nodes[0]?.id ?? '');
+              setToId(tree?.nodes[1]?.id ?? '');
+              setEdgeError(null);
+              setEdgeOpen(true);
+            }}
+            disabled={!tree || tree.nodes.length < 2}
+          >
+            <Plus className="h-4 w-4" />
+            Connect relatives
+          </Button>
+        </div>
       </div>
 
       {!tree || tree.nodes.length <= 1 ? (
