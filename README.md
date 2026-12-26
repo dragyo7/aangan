@@ -11,6 +11,7 @@ A private, AI-assisted family relationship companion that helps you remember wha
 [![Backend](https://img.shields.io/badge/Backend-FastAPI_%7C_Python_3.12-009688)](docs/ARCHITECTURE.md)
 [![Frontend](https://img.shields.io/badge/Frontend-React_19_%7C_Vite-61dafb)](docs/ARCHITECTURE.md)
 [![Database](https://img.shields.io/badge/Database-Supabase_PostgreSQL_RLS-3ecf8e)](docs/SECURITY_AND_PRIVACY.md)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 [Live App](https://dragyo7-aangan.vercel.app) · [Demo & Judging Guide](docs/DEMO_AND_JUDGING.md) · [Architecture](docs/ARCHITECTURE.md) · [Local Quickstart](docs/LOCAL_DEVELOPMENT.md) · [Security & Privacy](docs/SECURITY_AND_PRIVACY.md) · [Privacy Policy](https://dragyo7-aangan.vercel.app/privacy) · [Terms](https://dragyo7-aangan.vercel.app/terms)
 
@@ -175,7 +176,7 @@ PostgreSQL integration tests (`backend/tests/test_postgres.py`) and production-m
 
 ## License
 
-**Pending founder selection.** No open-source license has been added yet. Recommended options under consideration: **MIT**, **Apache-2.0**, or a **Source-Available** license.
+Released under the [MIT License](LICENSE). Copyright (c) 2026 Abhyudaya Aware.
 
 ---
 
