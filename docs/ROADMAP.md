@@ -44,7 +44,7 @@ Required before inviting external pilot families:
 - [ ] **Physical Android QA** completed on real hardware (WhatsApp in-app browser, mic permissions, TalkBack, 150% font scale, Marathi TTS listening check).
 - [ ] **Test / production separation:** Confirm whether `aangan-staging` stays dedicated to staging/demo while a separate Supabase project holds real pilot families.
 - [ ] **Privacy-safe error alerting:** Lightweight uptime & 5xx monitoring that never logs user notes, names, tokens, or emails.
-- [ ] **Safe judge/demo path:** `POST /api/v1/demo/seed` is rate-limited (`5/min`, `2/min` anonymous) and `is_anonymous` AI caps are enforced in `backend/app/auth.py` + routers; still needed if enabling anonymous auth: CAPTCHA and stale-account cleanup (or a dedicated demo project).
+- [ ] **Harden the public demo:** anonymous quotas are enforced; still needed are CAPTCHA support in the frontend, shared rate limits and stale-account cleanup.
 
 ---
 

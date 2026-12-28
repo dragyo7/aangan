@@ -65,7 +65,7 @@ Configured in `vercel.json` and `backend/app/main.py`:
 
 1. **Leaked password protection disabled (Supabase Advisor `WARN`):** Supabase Auth advisor flagged `auth_leaked_password_protection` on `iztmnebiychpsbxcqvvp`. Enable it in **Supabase Dashboard → Authentication → Providers → Email** ([Supabase docs](https://supabase.com/docs/guides/auth/password-security#password-strength-and-leaked-password-protection)).
 2. **In-memory rate limiting:** `SlidingWindowRateLimiter` does not share state across serverless instances. For high-traffic public deployment, move rate limiting to Redis / edge WAF rules.
-3. **Anonymous sign-in gate (currently disabled):** `external.anonymous_users` is `false`. Enabling it without adding `is_anonymous` checks/quotas for Sarvam endpoints, rate limits on `POST /api/v1/demo/seed`, CAPTCHA, and stale-account cleanup would create AI cost and database spam risk.
+3. **Anonymous demo sign-ins:** controlled by a Supabase setting. Demo sessions have per-user quotas on Sarvam endpoints and demo seeding, held in memory per instance. CAPTCHA (not yet supported by the frontend) and stale-account cleanup are still missing, so some AI cost and spam risk remains while it is on.
 4. **Access/refresh tokens in browser storage:** Stored in `localStorage` rather than `HttpOnly` cookies, making the strict CSP (`script-src 'self'`) critical against XSS.
 5. **Public OpenAPI docs:** `/docs` and `/openapi.json` are routed publicly in `vercel.json`. Decide deliberately before GA whether to disable them in production.
 6. **Regex safety limits:** Pattern-based credential redaction lowers accidental exposure risk but cannot catch every novel secret format.

@@ -140,7 +140,7 @@ PostgreSQL integration tests (`backend/tests/test_postgres.py`) and production-m
 ## Demo & Judge Access
 
 - **Live URL:** https://dragyo7-aangan.vercel.app *(health verified at `/health`)*
-- **No-signup demo status:** The `"Try a sample family, no signup"` button is currently **off** on hosted Supabase (`external.anonymous_users: false`) while cost/abuse controls (`is_anonymous` Sarvam quotas, `demo/seed` rate limits, CAPTCHA, and stale-account cleanup) are pending.
+- **No-signup demo:** The `"Try a sample family, no signup"` button on the sign-in page appears whenever anonymous sign-ins are enabled in Supabase. Demo sessions have tighter Sarvam and seeding limits.
 - **Fastest evaluation path:** Run the zero-dependency local quickstart above, or see [docs/DEMO_AND_JUDGING.md](docs/DEMO_AND_JUDGING.md) for the 60-second judging flow and [docs/DEMO_VIDEO_SCRIPT.md](docs/DEMO_VIDEO_SCRIPT.md) for the recorded walkthrough script.
 
 ## Security & Privacy Highlights

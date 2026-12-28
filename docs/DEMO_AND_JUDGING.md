@@ -10,21 +10,18 @@ This guide helps hackathon judges and evaluators experience Aangan's core loop s
 - **API Health Check:** https://dragyo7-aangan.vercel.app/health (verified `auth_mode: "supabase"`, `sarvam_configured: true`)
 - **Legacy Duplicate (Do Not Use):** `aangan-ten.vercel.app` is an unconfigured duplicate Vercel project without database/AI secrets. Always evaluate `dragyo7-aangan.vercel.app`.
 
-## Current Status of One-Click "Try a Sample Family" (Anonymous Auth)
+## Fastest Route: One-Click Sample Family
 
-**Verified status (2026-12-26):**
-- Live Supabase Auth (`iztmnebiychpsbxcqvvp`) currently reports `external.anonymous_users: false`.
-- Therefore, the `"Try a sample family, no signup"` button on `/auth` is currently **hidden in production** (the frontend shows it automatically only when `external.anonymous_users === true`).
-- **Ready locally, awaiting deploy & Dashboard toggle:** The backend now parses `is_anonymous` from verified Supabase JWTs and enforces tighter quotas on anonymous demo sessions (`voice:stt` 3/min, `voice:tts` 5/min, `voice:translate` 5/min, `notes:propose` 3/min, `notes:create` 6/min, `demo:seed` 2/min). What still remains before turning anonymous sign-in on publicly: deploying these local fixes to `dragyo7-aangan`, enabling Turnstile/CAPTCHA, and scheduling stale anonymous-account cleanup (and remembering `rate_limiter` is in-memory per serverless instance).
+On the sign-in page, choose **Try a sample family, no signup**. It opens a private, synthetic Sharma family with no email or password.
 
-### How Judges Can Evaluate Right Now
+- The button appears only while `external.anonymous_users` is `true` in Supabase Auth. If it is missing, use the local route below.
+- Demo sessions have tighter limits: `voice:stt` 3/min, `voice:tts` 5/min, `voice:translate` 5/min, `notes:propose` 3/min, `notes:create` 6/min and `demo:seed` 2/min. If you hit one, wait a minute.
+- Limits are held in memory per serverless instance, so they reduce abuse but do not cap total cost.
 
-1. **Fastest full evaluation (local zero-dependency mode, ~2 min):**
-   Follow [LOCAL_DEVELOPMENT.md](LOCAL_DEVELOPMENT.md) to run SQLite + local auth locally with zero external keys or email confirmation friction. Register any synthetic email (e.g., `judge@example.com`) and click **Load [DEMO] sample family**.
-2. **Hosted preview (`https://dragyo7-aangan.vercel.app`):**
-   - You can immediately view `/auth`, `/privacy`, `/terms`, and an invalid/expired elder link view (`/elder/invalid-token-demo`).
-   - External email signups on `aangan-staging` currently require email confirmation via Supabase's built-in mailer (which is strictly rate-limited and intended for team addresses until custom SMTP is configured).
-   - Once the founder either configures custom SMTP, shares a temporary synthetic reviewer account privately, or enables hardened anonymous sign-ins (see dashboard steps below), judges can run the full hosted loop directly in the browser.
+### Other Ways to Evaluate
+
+1. **Local, no external keys:** follow [LOCAL_DEVELOPMENT.md](LOCAL_DEVELOPMENT.md), register any synthetic email (e.g., `judge@example.com`) and click **Load [DEMO] sample family**.
+2. **Email signup on the live site** needs a confirmation email. Until custom SMTP is configured, Supabase's built-in mailer is limited and may not reach outside addresses.
 
 ## 60-Second Evaluation Flow (Synthetic Sharma Family)
 
@@ -59,12 +56,11 @@ All seeded records are explicitly tagged `[DEMO]` and use synthetic phone number
 - Never enter real family members' names, phone numbers, medical details, or private notes during judging/demo evaluation.
 - To reset a demo account cleanly, use **Settings → Delete my data** (deletes all rows and attempts to remove the `auth.users` row).
 
-## Optional Founder Dashboard Steps (If Enabling Anonymous Auth After Mitigation)
+## Founder Steps: Turning the Demo On
 
-Only perform this after accepting demo Sarvam budget risk or adding `is_anonymous` AI caps + CAPTCHA:
-1. Open Supabase Dashboard → Project `aangan-staging` (`iztmnebiychpsbxcqvvp`).
-2. Navigate to **Authentication → Sign In / Providers** → enable **Allow anonymous sign-ins**.
-3. Enable **Bot and Abuse Protection (Turnstile / hCaptcha)** and review rate limits.
-4. Schedule a periodic cleanup job for stale `auth.users WHERE is_anonymous = true`.
-5. **Test isolation** using two independent incognito sessions (confirm session A cannot read/mutate/delete session B's relatives, notes, or elder links).
-6. **Rollback:** Toggle **Allow anonymous sign-ins** off in the same screen—the frontend automatically hides the button on next load.
+1. Open Supabase Dashboard → project `aangan-staging` → **Authentication → Sign In / Providers**.
+2. Enable **Allow anonymous sign-ins** and save.
+3. **Leave Bot and Abuse Protection (CAPTCHA) off.** The frontend does not send CAPTCHA tokens yet, so enabling it would break every sign-in and signup.
+4. Open the live site in a private window and run the evaluation flow above.
+5. Watch Sarvam usage during judging. To stop the demo, turn the same setting off; the button disappears on the next load.
+6. After judging, delete stale demo logins (`auth.users` where `is_anonymous = true`); their family rows cascade.

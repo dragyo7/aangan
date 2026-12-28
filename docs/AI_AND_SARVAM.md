@@ -49,7 +49,7 @@ Do not assume native TTS quality across all 11 languages listed in `_ALLOWED_TTS
 - Live perceptual voice quality (elder comprehension on phone speakers, noisy environments, Marathi `ishita_mr_conversational` pronunciation) is **not tested** on physical hardware yet.
 - Sarvam API pricing is external and subject to change; archived cost notes are estimates only. Confirm current rates in the Sarvam billing console.
 - Native speaker **listening QA** for `bn-IN`, `ta-IN`, `te-IN`, `gu-IN`, `kn-IN`, `ml-IN`, `pa-IN`, `od-IN` TTS and `mr-IN` `ishita_mr_conversational` on physical phone speakers is **not tested yet** (`elderText.ts` UI labels are localized for 10 locales, while TTS audio voices outside EN/HI/MR still fall back).
-- Enabling anonymous Supabase sign-ins now automatically applies tighter `is_anonymous` AI/demo quotas, though CAPTCHA and stale-account cleanup remain recommended before turning it on publicly.
+- Anonymous demo sessions get tighter AI quotas. Before a wider public launch, add CAPTCHA support to the frontend, then enable it in Supabase, and schedule stale-account cleanup.
 - Offline fallback produces extractive draft memories from the note text rather than semantic paraphrasing.
 
 ## Historical Evidence
