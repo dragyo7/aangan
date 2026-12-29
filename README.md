@@ -13,11 +13,14 @@ A private, AI-assisted family relationship companion that helps you remember wha
 [![Database](https://img.shields.io/badge/Database-Supabase_PostgreSQL_RLS-3ecf8e)](docs/SECURITY_AND_PRIVACY.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-[Live App](https://dragyo7-aangan.vercel.app) · [Demo & Judging Guide](docs/DEMO_AND_JUDGING.md) · [Architecture](docs/ARCHITECTURE.md) · [Local Quickstart](docs/LOCAL_DEVELOPMENT.md) · [Security & Privacy](docs/SECURITY_AND_PRIVACY.md) · [Privacy Policy](https://dragyo7-aangan.vercel.app/privacy) · [Terms](https://dragyo7-aangan.vercel.app/terms)
+[**Watch the 2-minute demo**](https://dragyo7-aangan.vercel.app/demo.mp4) · [Live App](https://dragyo7-aangan.vercel.app) · [Demo & Judging Guide](docs/DEMO_AND_JUDGING.md) · [Architecture](docs/ARCHITECTURE.md) · [Local Quickstart](docs/LOCAL_DEVELOPMENT.md) · [Security & Privacy](docs/SECURITY_AND_PRIVACY.md) · [Privacy Policy](https://dragyo7-aangan.vercel.app/privacy) · [Terms](https://dragyo7-aangan.vercel.app/terms)
 
 </div>
 
 ---
+
+[![Demo video: a grandmother opens a Hindi greeting on her phone and Bulbul reads it aloud](docs/assets/demo-poster.jpg)](https://dragyo7-aangan.vercel.app/demo.mp4)
+*Click to watch the 2-minute demo. It uses a sample family and synthetic voices with real Sarvam API responses, recorded on a local build.*
 
 ![Aangan dashboard showing reminders and upcoming family dates using synthetic Sharma sample data](docs/assets/dashboard-desktop.png)
 *Calm home dashboard loaded with synthetic `[DEMO]` Sharma family data across three generations.*
@@ -42,6 +45,17 @@ flowchart LR
     F -- "Approve / edit" --> B
     F -- "Reject" --> G["Discarded"]
 ```
+
+## Sarvam Products Used
+
+| Sarvam product | Model | What it does in Aangan |
+| :--- | :--- | :--- |
+| **Speech to Text** | `saaras:v4` | Turns a short voice note, or an elder's spoken reply, into text |
+| **Chat Completion** | `sarvam-105b` | Suggests memories from your note and conversation starters from approved facts |
+| **Text Translation** | `sarvam-translate:v1` | Translates your greeting into the elder's language |
+| **Text to Speech** | `bulbul:v4-flash` | Reads the greeting aloud on the elder's phone |
+
+All calls go through one backend adapter, [`backend/app/ai/sarvam.py`](backend/app/ai/sarvam.py). Family relationships never use AI.
 
 ## Key Features
 
@@ -139,9 +153,10 @@ PostgreSQL integration tests (`backend/tests/test_postgres.py`) and production-m
 
 ## Demo & Judge Access
 
+- **Demo video:** https://dragyo7-aangan.vercel.app/demo.mp4
 - **Live URL:** https://dragyo7-aangan.vercel.app *(health verified at `/health`)*
 - **No-signup demo:** The `"Try a sample family, no signup"` button on the sign-in page appears whenever anonymous sign-ins are enabled in Supabase. Demo sessions have tighter Sarvam and seeding limits.
-- **Fastest evaluation path:** Run the zero-dependency local quickstart above, or see [docs/DEMO_AND_JUDGING.md](docs/DEMO_AND_JUDGING.md) for the 60-second judging flow and [docs/DEMO_VIDEO_SCRIPT.md](docs/DEMO_VIDEO_SCRIPT.md) for the recorded walkthrough script.
+- **Fastest evaluation path:** Run the zero-dependency local quickstart above, or see [docs/DEMO_AND_JUDGING.md](docs/DEMO_AND_JUDGING.md) for the 60-second judging flow.
 
 ## Security & Privacy Highlights
 
@@ -168,11 +183,11 @@ PostgreSQL integration tests (`backend/tests/test_postgres.py`) and production-m
 | [Local Development](docs/LOCAL_DEVELOPMENT.md) | Setup, `.env.example` reference, tests & troubleshooting |
 | [Security & Privacy](docs/SECURITY_AND_PRIVACY.md) | RLS, auth, elder links, AI redaction & known risks |
 | [AI & Sarvam](docs/AI_AND_SARVAM.md) | Model contracts, language status, safety & caching |
-| [Demo & Judging](docs/DEMO_AND_JUDGING.md) | 60-second flow, sample family & anonymous auth gate status |
+| [Demo & Judging](docs/DEMO_AND_JUDGING.md) | 60-second judging flow & sample family |
 | [Release & Operations](docs/RELEASE_AND_OPERATIONS.md) | CI, Vercel, Supabase migrations, rollback & recommendations |
 | [Roadmap](docs/ROADMAP.md) | Pilot, Beta & GA gates |
 | [Contributing](CONTRIBUTING.md) | Engineering invariants & PR checklist |
-| [Archive](docs/archive/README.md) | 60 historical audits, sprint notes & superseded checklists |
+| [Archive](docs/archive/README.md) | 62 historical audits, sprint notes & superseded checklists |
 
 ## License
 

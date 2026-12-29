@@ -7,6 +7,7 @@ This guide helps hackathon judges and evaluators experience Aangan's core loop s
 ## Live Deployment & Repository
 
 - **Production URL:** https://dragyo7-aangan.vercel.app
+- **Demo video (2 minutes):** https://dragyo7-aangan.vercel.app/demo.mp4
 - **API Health Check:** https://dragyo7-aangan.vercel.app/health (verified `auth_mode: "supabase"`, `sarvam_configured: true`)
 - **Legacy Duplicate (Do Not Use):** `aangan-ten.vercel.app` is an unconfigured duplicate Vercel project without database/AI secrets. Always evaluate `dragyo7-aangan.vercel.app`.
 

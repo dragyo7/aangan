@@ -1,6 +1,6 @@
 # Aangan — 2-Minute Demo Video Script & Shot List
 
-> **Note:** This is a recording script prepared for the founder. No video has been fabricated or recorded yet. Use **synthetic `[DEMO]` family data only**—never show real relatives' names, phone numbers, emails, or personal notes.
+> **Note:** The recorded demo is at https://dragyo7-aangan.vercel.app/demo.mp4. This longer script is kept for future recordings. Use **synthetic `[DEMO]` family data only**—never show real relatives' names, phone numbers, emails, or personal notes.
 
 **Target length:** 1:50 – 2:10
 **Tone:** Warm, calm, understated, honest about what AI does and does not do.
