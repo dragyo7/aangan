@@ -76,3 +76,16 @@ def test_duplicate_sarvam_starters_are_deduplicated():
     assert len(result.starters) == 2
     assert result.starters[0].text == "Ask about the Diwali photos you shared."
     assert result.starters[1].text == "Wish her a warm advance happy birthday!"
+
+
+def test_browser_recording_type_is_accepted_by_sarvam():
+    sent: list[bytes] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(request.content)
+        return httpx.Response(200, json={"transcript": "नमस्ते", "language_code": "hi-IN"})
+
+    provider = SarvamAIProvider(api_key="k", transport=httpx.MockTransport(handler))
+    result = asyncio.run(provider.transcribe_audio(b"audio", "note.webm", "audio/webm;codecs=opus", "hi-IN"))
+    assert result.transcript == "नमस्ते"
+    assert b"Content-Type: audio/webm\r\n" in sent[0] and b"codecs" not in sent[0]

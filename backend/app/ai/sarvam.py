@@ -358,8 +358,10 @@ class SarvamAIProvider(AIProvider):
         }
         if language_code and language_code != "auto":
             form_data["language_code"] = language_code
+        # Browsers send "audio/webm;codecs=opus"; Sarvam rejects any type with parameters.
+        media_type = (content_type or "audio/webm").split(";", 1)[0].strip().lower()
         files = {
-            "file": (filename or "note.webm", audio_bytes, content_type or "audio/webm"),
+            "file": (filename or "note.webm", audio_bytes, media_type),
         }
         try:
             resp = await self._post_with_retry(
